@@ -28,11 +28,24 @@ def parse_game(game):
     try: s1, s2 = map(int, score.split("-"))
     except: s1, s2 = 0, 0
     stats = parse_stats(game)
+    required_stats = (
+        "xG",
+        "Удары в створ",
+        "Удары в сторону ворот",
+        "Опасные атаки",
+    )
+    stats_complete = all(
+        isinstance(stats.get(name), dict)
+        and stats[name].get("s1") is not None
+        and stats[name].get("s2") is not None
+        for name in required_stats
+    )
     o1 = (game.get("opponent1") or {}).get("fullName", "?")
     o2 = (game.get("opponent2") or {}).get("fullName", "?")
     return {
         "game_id": game.get("id"), "liga_id": liga_id, "league": LEAGUE_IDS.get(liga_id, ""),
         "team1": o1, "team2": o2, "match": f"{o1} — {o2}", "minute": minute, "score": score, "s1": s1, "s2": s2,
+        "stats_complete": stats_complete,
         "xg1": sv(stats, "xG", "s1"), "xg2": sv(stats, "xG", "s2"),
         "shots_on1": int(sv(stats, "Удары в створ", "s1")), "shots_on2": int(sv(stats, "Удары в створ", "s2")),
         "shots_all1": int(sv(stats, "Удары в створ", "s1") + sv(stats, "Удары в сторону ворот", "s1")),
@@ -266,6 +279,14 @@ def strategy_combo(p):
 def strategy_no_goal(p):
     """Ищет матчи с низкой общей атакующей активностью для прогноза без голов."""
     if int(p.get("minute", 0) or 0) < NO_GOAL_MINUTE:
+        return None
+
+    # Нельзя считать отсутствующие поля статистики нулевой активностью.
+    if not p.get("stats_complete"):
+        return None
+
+    # Нужна накопленная история, чтобы оценить недавнее давление.
+    if not p.get("trend", {}).get("available"):
         return None
 
     # Красная карточка меняет баланс сил и повышает неопределённость.
