@@ -1447,7 +1447,11 @@ def try_send_signal(
         )
         return False
 
-    min_odd = max(float(strategy["min_odd"]), 1.7)
+    min_odd = (
+        max(float(strategy["min_odd"]), NO_GOAL_MIN_ODD)
+        if prediction_type == "no_goal"
+        else max(float(strategy["min_odd"]), 1.7)
+    )
 
     print(
         f"✅ КОЭФФИЦИЕНТ НАЙДЕН | {match_name} | "
