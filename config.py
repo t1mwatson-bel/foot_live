@@ -46,6 +46,7 @@ DROP_ANTISPAM = 900
 ENABLE_1X2_DROP = False
 MAX_MINUTE = 80
 NO_GOAL_MINUTE = 60
+NO_GOAL_MIN_ODD = 1.4
 PREDICTION_MODE = os.getenv("PREDICTION_MODE", "no_goal").strip().lower()
 if PREDICTION_MODE not in ("goal", "no_goal"):
     PREDICTION_MODE = "no_goal"
