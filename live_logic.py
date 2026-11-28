@@ -1213,7 +1213,7 @@ def check_pending_results(pending_checks):
                     r_score1, r_score2, old_s1, old_s2
                 ):
                     if _finish_signal(
-                        key, info, True, r_score1, r_score2, now
+                        key, info, _signal_won(info, True), r_score1, r_score2, now
                     ):
                         pending_checks.pop(key, None)
                     continue
@@ -1224,7 +1224,7 @@ def check_pending_results(pending_checks):
                     and r_finished
                 ):
                     if _finish_signal(
-                        key, info, False, r_score1, r_score2, now
+                        key, info, _signal_won(info, False), r_score1, r_score2, now
                     ):
                         pending_checks.pop(key, None)
                     continue
