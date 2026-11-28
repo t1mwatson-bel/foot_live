@@ -125,6 +125,7 @@ def init_db():
                 "telegram_retry_after": "INTEGER DEFAULT 0",
                 "telegram_edit_attempts": "INTEGER DEFAULT 0",
                 "telegram_result_text": "TEXT",
+                "prediction_type": "TEXT DEFAULT 'goal'",
             }
             existing = {
                 row["name"]
@@ -173,7 +174,8 @@ def init_db():
                     telegram_updated INTEGER DEFAULT 0,
                     telegram_retry_after INTEGER DEFAULT 0,
                     telegram_edit_attempts INTEGER DEFAULT 0,
-                    telegram_result_text TEXT
+                    telegram_result_text TEXT,
+                    prediction_type TEXT DEFAULT 'goal'
                 )
             """)
             conn.execute("CREATE INDEX IF NOT EXISTS idx_live_status ON live_signals(status)")
@@ -224,8 +226,8 @@ def save_live_signal(data):
                 odds, status, profit, sent_at, team1, team2, old_s1, old_s2,
                 date_str, signal_ts, message_id, base_text, check_after,
                 attempts, telegram_updated, telegram_retry_after,
-                telegram_edit_attempts
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0)
+                telegram_edit_attempts, prediction_type
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?)
         """, (
             game_id, data.get("match_name"), data.get("league"),
             data.get("minute", 0), data.get("score"), data.get("strategy"),
@@ -235,6 +237,7 @@ def save_live_signal(data):
             data.get("signal_ts", now), data.get("message_id"),
             data.get("base_text"), data.get("check_after", now),
             data.get("attempts", 0),
+            data.get("prediction_type", "goal"),
         ))
         return True
 
@@ -256,9 +259,9 @@ def update_live_signal_check(game_id, data):
         return cur.rowcount > 0
 
 
-def update_live_result(game_id, is_goal_scored, final_score=None):
-    """Записывает исход один раз; прибыль считается на единицу ставки."""
-    status = "WIN" if is_goal_scored else "LOSE"
+def update_live_result(game_id, won, final_score=None):
+    """Записывает исход ставки один раз; прибыль считается на единицу ставки."""
+    status = "WIN" if won else "LOSE"
     now = int(time.time())
     with get_connection() as conn:
         row = conn.execute(
@@ -272,7 +275,7 @@ def update_live_result(game_id, is_goal_scored, final_score=None):
             return row["status"] == status
 
         odds = float(row["odds"] or 1.0)
-        profit = max(0.0, odds - 1.0) if is_goal_scored else -1.0
+        profit = max(0.0, odds - 1.0) if won else -1.0
         cur = conn.execute("""
             UPDATE live_signals
             SET status = ?, profit = ?, final_score = ?, result_updated_at = ?
