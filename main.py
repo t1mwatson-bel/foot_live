@@ -18,6 +18,7 @@ from stats_parser import (
     strategy_corners,
     strategy_attacks,
     strategy_combo,
+    strategy_no_goal,
 )
 from live_logic import (
     check_pending_results,
@@ -220,13 +221,18 @@ def monitor():
             if not common_ok(parsed, gid, now_ts, last_scores):
                 continue
 
-            for strategy_func in (
-                strategy_xg,
-                strategy_shots,
-                strategy_corners,
-                strategy_attacks,
-                strategy_combo,
-            ):
+            if PREDICTION_MODE == "no_goal":
+                strategy_funcs = (strategy_no_goal,)
+            else:
+                strategy_funcs = (
+                    strategy_xg,
+                    strategy_shots,
+                    strategy_corners,
+                    strategy_attacks,
+                    strategy_combo,
+                )
+
+            for strategy_func in strategy_funcs:
                 strategy = strategy_func(parsed)
 
                 if not strategy:
@@ -299,7 +305,12 @@ def check_results_safely():
 
 
 def bot_loop():
-    print("🚀 LIVE-БОТ OLD ЗАПУЩЕН", flush=True)
+    mode_label = (
+        "БЕЗ ГОЛА ДО КОНЦА МАТЧА"
+        if PREDICTION_MODE == "no_goal"
+        else "СЛЕДУЮЩИЙ ГОЛ ДО КОНЦА МАТЧА"
+    )
+    print(f"🚀 LIVE-БОТ OLD ЗАПУЩЕН | РЕЖИМ: {mode_label}", flush=True)
     
     while True:
         try:

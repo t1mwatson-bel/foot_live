@@ -487,6 +487,7 @@ def restore_pending_checks():
             "message_id": message_id,
             "base_text": row.get("base_text") or "",
             "strategy": row.get("strategy") or "не указана",
+            "prediction_type": row.get("prediction_type") or "goal",
             "odd": row.get("odds"),
             "check_after": min(check_after, now),
             "attempts": attempts,
@@ -571,6 +572,7 @@ def _build_result_line(row):
     old_s1 = row.get("old_s1")
     old_s2 = row.get("old_s2")
     minute = row.get("minute") or 0
+    prediction_type = row.get("prediction_type") or "goal"
 
     if status == "WIN":
         signal_ts = int(
@@ -590,13 +592,23 @@ def _build_result_line(row):
             f"{old_s2 if old_s2 is not None else 0} "
             f"({minute}')\n"
             f"📊 Стало: {final_score}\n"
-            f"⏱ ~{elapsed} мин"
+            f"⏱ ~{elapsed} мин\n"
+            + (
+                "ℹ️ После сигнала новых голов не было."
+                if prediction_type == "no_goal"
+                else "ℹ️ После сигнала был забит гол."
+            )
         )
 
+    reason = (
+        "ℹ️ После сигнала был забит гол."
+        if prediction_type == "no_goal"
+        else "ℹ️ После сигнала новых голов не было."
+    )
     return (
         "❌ <b>НЕ ЗАШЛО</b>\n"
         f"📊 Итог: {final_score}\n"
-        "ℹ️ После сигнала новых голов не было."
+        + reason
     )
 
 
@@ -764,8 +776,10 @@ def retry_pending_telegram_updates():
 # ============================================================
 
 def _finish_signal(key, info, won, score1, score2, now):
-    """Сохраняет результат в БД и обновляет сообщение Telegram."""
+    """Сохраняет результат ставки в БД и обновляет сообщение Telegram."""
     final_score = f"{score1}-{score2}"
+    prediction_type = info.get("prediction_type") or "goal"
+    goal_occurred = (not won) if prediction_type == "no_goal" else bool(won)
 
     if won:
         elapsed = max(
@@ -779,20 +793,29 @@ def _finish_signal(key, info, won, score1, score2, now):
             f"{info.get('old_s2', 0)} "
             f"({info.get('minute', 0)}')\n"
             f"📊 Стало: {final_score}\n"
-            f"⏱ ~{elapsed} мин"
+            f"⏱ ~{elapsed} мин\n"
+            + (
+                "ℹ️ Новых голов не было."
+                if prediction_type == "no_goal"
+                else "ℹ️ После сигнала был забит гол."
+            )
         )
 
-        outcome = "hit"
+        outcome = "hit" if goal_occurred else "miss"
         label = "ЗАШЛО"
 
     else:
         result_line = (
             "❌ <b>НЕ ЗАШЛО</b>\n"
             f"📊 Итог: {final_score}\n"
-            "ℹ️ После сигнала новых голов не было."
+            + (
+                "ℹ️ После сигнала был забит гол."
+                if prediction_type == "no_goal"
+                else "ℹ️ После сигнала новых голов не было."
+            )
         )
 
-        outcome = "miss"
+        outcome = "hit" if goal_occurred else "miss"
         label = "НЕ ЗАШЛО"
 
     try:
@@ -848,6 +871,7 @@ def _finish_signal(key, info, won, score1, score2, now):
         row = {
             "game_id": str(key),
             "status": "WIN" if won else "LOSE",
+            "prediction_type": prediction_type,
             "final_score": final_score,
             "old_s1": info.get("old_s1", 0),
             "old_s2": info.get("old_s2", 0),
@@ -892,8 +916,10 @@ def _finish_signal(key, info, won, score1, score2, now):
         "timestamp": now,
         "match": info.get("match"),
         "strategy": info.get("strategy"),
+        "prediction_type": prediction_type,
         "odd": info.get("odd"),
         "outcome": outcome,
+        "bet_outcome": "hit" if won else "miss",
         "final_score": final_score,
     })
 
@@ -909,6 +935,13 @@ def _finish_signal(key, info, won, score1, score2, now):
 # ============================================================
 # ВСПОМОГАТЕЛЬНАЯ ПРОВЕРКА СЧЁТА
 # ============================================================
+
+def _signal_won(info, has_new_goal):
+    """Определяет исход ставки с учётом направления прогноза."""
+    if (info.get("prediction_type") or "goal") == "no_goal":
+        return not has_new_goal
+    return has_new_goal
+
 
 def _has_new_goal(score1, score2, old_s1, old_s2):
     """Проверяет, увеличился ли счёт хотя бы одной команды."""
@@ -1028,7 +1061,7 @@ def check_pending_results(pending_checks):
 
             if _has_new_goal(score1, score2, old_s1, old_s2):
                 if _finish_signal(
-                    key, info, True, score1, score2, now
+                    key, info, _signal_won(info, True), score1, score2, now
                 ):
                     pending_checks.pop(key, None)
                 continue
@@ -1039,7 +1072,7 @@ def check_pending_results(pending_checks):
                 and finished
             ):
                 if _finish_signal(
-                    key, info, False, score1, score2, now
+                    key, info, _signal_won(info, False), score1, score2, now
                 ):
                     pending_checks.pop(key, None)
                 continue
@@ -1093,14 +1126,14 @@ def check_pending_results(pending_checks):
                         score1, score2, old_s1, old_s2
                     ):
                         if _finish_signal(
-                            key, info, True, score1, score2, now
+                            key, info, _signal_won(info, True), score1, score2, now
                         ):
                             pending_checks.pop(key, None)
                         continue
 
                     if finished:
                         if _finish_signal(
-                            key, info, False, score1, score2, now
+                            key, info, _signal_won(info, False), score1, score2, now
                         ):
                             pending_checks.pop(key, None)
                         continue
@@ -1180,7 +1213,7 @@ def check_pending_results(pending_checks):
                     r_score1, r_score2, old_s1, old_s2
                 ):
                     if _finish_signal(
-                        key, info, True, r_score1, r_score2, now
+                        key, info, _signal_won(info, True), r_score1, r_score2, now
                     ):
                         pending_checks.pop(key, None)
                     continue
@@ -1191,7 +1224,7 @@ def check_pending_results(pending_checks):
                     and r_finished
                 ):
                     if _finish_signal(
-                        key, info, False, r_score1, r_score2, now
+                        key, info, _signal_won(info, False), r_score1, r_score2, now
                     ):
                         pending_checks.pop(key, None)
                     continue
@@ -1251,10 +1284,12 @@ def build_ruscore_context(p):
         return "\n" + "\n".join(lines) + "\n"
     return ""
 
-def format_signal_multi(p, strategies, odd):
+def format_signal_multi(p, strategies, odd, prediction_type="goal"):
     total = p["s1"] + p["s2"]
-    tb1 = total + 0.5
+    line = total + 0.5
     trend = p.get("trend", {})
+    no_goal = prediction_type == "no_goal"
+    market = "ТМ" if no_goal else "ТБ"
 
     if trend.get("available"):
         trend_line = (
@@ -1266,59 +1301,65 @@ def format_signal_multi(p, strategies, odd):
         trend_line = "📈 Динамика: собирается история\n"
 
     odd_line = (
-        f"💰 Кэф ТБ {tb1}: <b>{odd:.2f}</b>"
+        f"💰 Кэф {market} {line:g}: <b>{odd:.2f}</b>"
         if odd is not None
-        else "💰 Кэф: недоступен"
+        else f"💰 Кэф {market}: недоступен"
     )
-    
-    # Добавляем контекст Ruscore (травмы)
+
     ruscore_context = build_ruscore_context(p)
+    if no_goal:
+        header = "🎯 <b>СИГНАЛ OLD — до конца матча без голов</b>\n"
+        objective = (
+            f"💡 Цель: сохранить текущий счёт до финального свистка; "
+            f"рынок {market} {line:g}."
+        )
+    else:
+        header = "🎯 <b>СИГНАЛ OLD — следующий гол до конца матча</b>\n"
+        objective = (
+            "💡 Цель: хотя бы один гол до финального свистка; "
+            "это оценка, не гарантия."
+        )
 
     return (
-        "🎯 <b>СИГНАЛ OLD — следующий гол до конца матча</b>\n"
-        f"{p['league']}\n"
-        f"⚽ <b>{p['match']}</b>\n"
-        f"📊 Счёт: <b>{p['score']}</b> | ⏱ {p['minute']}'\n"
-        f"🎯 xG: {p['xg1']:.2f} — {p['xg2']:.2f}\n"
-        f"🥅 Удары: {p['shots_all1']} — {p['shots_all2']} "
-        f"(в створ {p['shots_on1']} — {p['shots_on2']})\n"
-        f"⚔️ Опасные атаки: {p['att1']} — {p['att2']}\n"
-        f"🚩 Углы: {p['corners1']} — {p['corners2']}\n"
-        f"{trend_line}{odd_line}\n"
-        f"🧠 Фильтры: {', '.join(strategies)}\n"
-        f"{ruscore_context}"
-        "💡 Цель: хотя бы один гол до финального свистка; "
-        "это оценка, не гарантия."
+        header
+        + f"{p['league']}\n"
+        + f"⚽ <b>{p['match']}</b>\n"
+        + f"📊 Счёт: <b>{p['score']}</b> | ⏱ {p['minute']}'\n"
+        + f"🎯 xG: {p['xg1']:.2f} — {p['xg2']:.2f}\n"
+        + f"🥅 Удары: {p['shots_all1']} — {p['shots_all2']} "
+          f"(в створ {p['shots_on1']} — {p['shots_on2']})\n"
+        + f"⚔️ Опасные атаки: {p['att1']} — {p['att2']}\n"
+        + f"🚩 Углы: {p['corners1']} — {p['corners2']}\n"
+        + f"{trend_line}{odd_line}\n"
+        + f"🧠 Фильтры: {', '.join(strategies)}\n"
+        + f"{ruscore_context}"
+        + objective
     )
+
 
 # ============================================================
 # ОТПРАВКА СИГНАЛА
 # ============================================================
 
 
-def get_odd_total(game, total_goals):
+def get_odd_total(game, total_goals, prediction_type="goal"):
     """
-    Получает коэффициент ТБ следующего тотала.
-    groupId=17 — тоталы.
-    type=9 — ТБ.
-    type=10 — ТМ.
+    Получает коэффициент текущего тотала +0.5:
+    type=9 — ТБ, type=10 — ТМ.
     """
-
     try:
         target = float(total_goals) + 0.5
     except (TypeError, ValueError):
         return None
 
+    wanted_type = 10 if prediction_type == "no_goal" else 9
     candidates = []
 
-    # Формат events: groupId находится непосредственно в событии
     events = game.get("events") or []
-
     if isinstance(events, list):
         for item in events:
             if not isinstance(item, dict):
                 continue
-
             try:
                 group_id = int(item.get("groupId", 0))
                 event_type = int(item.get("type", 0))
@@ -1326,54 +1367,46 @@ def get_odd_total(game, total_goals):
                 odd = float(item.get("cf"))
             except (TypeError, ValueError):
                 continue
-
-            if group_id != 17 or event_type != 9:
-                continue
-
-            if abs(parameter - target) < 0.001 and odd > 1.0:
+            if (
+                group_id == 17
+                and event_type == wanted_type
+                and abs(parameter - target) < 0.001
+                and odd > 1.0
+            ):
                 candidates.append(odd)
 
-    # Формат centralBlockEventGroups: groupId находится в родительской группе
     groups = game.get("centralBlockEventGroups") or []
-
     if isinstance(groups, list):
         for grp in groups:
             if not isinstance(grp, dict):
                 continue
-
             try:
                 group_id = int(grp.get("groupId", 0))
             except (TypeError, ValueError):
                 continue
-
             if group_id != 17:
                 continue
-
             for event_list in (grp.get("events") or []):
                 if not isinstance(event_list, list):
                     continue
-
                 for item in event_list:
                     if not isinstance(item, dict):
                         continue
-
                     try:
                         event_type = int(item.get("type", 0))
                         parameter = float(item.get("parameter"))
                         odd = float(item.get("cf"))
                     except (TypeError, ValueError):
                         continue
-
-                    if event_type != 9:
-                        continue
-
-                    if abs(parameter - target) < 0.001 and odd > 1.0:
+                    if (
+                        event_type == wanted_type
+                        and abs(parameter - target) < 0.001
+                        and odd > 1.0
+                    ):
                         candidates.append(odd)
 
     if not candidates:
         return None
-
-    # Если рынок продублирован, берём наибольший найденный коэффициент
     return max(candidates)
 
 
@@ -1388,17 +1421,19 @@ def try_send_signal(
         return False
 
     game = p_game_cache.get(gid) or p_game_cache.get(key) or {}
+    prediction_type = strategy.get("prediction_type") or "goal"
+    market = "ТМ" if prediction_type == "no_goal" else "ТБ"
 
     total_goals = p["s1"] + p["s2"]
     target_line = total_goals + 0.5
-    odd = get_odd_total(game, total_goals)
+    odd = get_odd_total(game, total_goals, prediction_type)
     match_name = p.get("match", "неизвестный матч")
 
     if odd is None:
         print(
             f"⚠️ КОЭФФИЦИЕНТ НЕ НАЙДЕН | {match_name} | "
             f"счёт {p.get('score', '?')} | "
-            f"нужен рынок ТБ {target_line:g}; сигнал не отправлен",
+            f"нужен рынок {market} {target_line:g}; сигнал не отправлен",
             flush=True,
         )
         return False
@@ -1412,11 +1447,15 @@ def try_send_signal(
         )
         return False
 
-    min_odd = max(float(strategy["min_odd"]), 1.7)
+    min_odd = (
+        max(float(strategy["min_odd"]), NO_GOAL_MIN_ODD)
+        if prediction_type == "no_goal"
+        else max(float(strategy["min_odd"]), 1.7)
+    )
 
     print(
         f"✅ КОЭФФИЦИЕНТ НАЙДЕН | {match_name} | "
-        f"ТБ {target_line:g} | кэф {odd:.2f}",
+        f"{market} {target_line:g} | кэф {odd:.2f}",
         flush=True,
     )
 
@@ -1439,6 +1478,7 @@ def try_send_signal(
         p,
         [f"{strategy['emoji']} {strategy['strategy']}"],
         odd,
+        prediction_type=prediction_type,
     )
 
     try:
@@ -1466,6 +1506,7 @@ def try_send_signal(
         "score": p["score"],
         "strategy": strategy["strategy"],
         "dominant": strategy["dominant"],
+        "prediction_type": prediction_type,
         "odds": odd,
         "team1": p["team1"],
         "team2": p["team2"],
@@ -1541,6 +1582,7 @@ def try_send_signal(
         "message_id": msg_id,
         "base_text": text,
         "strategy": strategy["strategy"],
+        "prediction_type": prediction_type,
         "odd": odd,
         "check_after": check_after,
         "attempts": 0,
@@ -1555,13 +1597,14 @@ def try_send_signal(
         "match": p["match"],
         "league": p["league"],
         "strategy": strategy["strategy"],
+        "prediction_type": prediction_type,
         "odd": odd,
         "score_at_signal": p["score"],
     })
 
     print(
         f"📤 СИГНАЛ: {p['match']} | {strategy['strategy']} | "
-        f"кэф {odd:.2f}; первая проверка через "
+        f"{market} {target_line:g} кэф {odd:.2f}; первая проверка через "
         f"{CHECK_FIRST_AFTER} сек.",
         flush=True,
     )
