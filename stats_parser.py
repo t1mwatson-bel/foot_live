@@ -260,3 +260,32 @@ def strategy_combo(p):
         p, side, "Комбо xG+углы", "💡",
         f"xG {xg_diff:.2f}, углы {c_diff}", S6_MIN_ODD
     )
+
+
+
+def strategy_no_goal(p):
+    """Ищет матчи с низкой общей атакующей активностью для прогноза без голов."""
+    if int(p.get("minute", 0) or 0) < NO_GOAL_MINUTE:
+        return None
+
+    # Красная карточка меняет баланс сил и повышает неопределённость.
+    if int(p.get("red1", 0) or 0) > 0 or int(p.get("red2", 0) or 0) > 0:
+        return None
+
+    # Используем общий критерий реальной угрозы: суммарные xG,
+    # удары и недавний рост активности обеих команд.
+    if has_real_threat(p):
+        return None
+
+    return {
+        "strategy": "Низкая атакующая активность",
+        "emoji": "🧊",
+        "dominant": "—",
+        "key": (
+            f"xG {p['xg1'] + p['xg2']:.2f}; "
+            f"удары {p['shots_all1'] + p['shots_all2']}; "
+            f"в створ {p['shots_on1'] + p['shots_on2']}"
+        ),
+        "min_odd": 1.4,
+        "prediction_type": "no_goal",
+    }
