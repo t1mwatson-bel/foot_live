@@ -39,11 +39,9 @@ def generate_html_for_algorithm(algorithm, predictions, bank_state, file_name):
     start_balance = bank_state.get("start_balance", START_BALANCE)
     profit = balance - start_balance
 
-    total_staked = 0.0
-    for p in resolved_predictions:
-        bets = p.get("bets") or [p.get("bet_amount", 0)]
-        step = p.get("dogon") if p.get("dogon") is not None else 0
-        total_staked += bets[step] if step < len(bets) else bets[-1]
+    total_staked = sum(
+        p.get("bet_amount", 0) for p in resolved_predictions
+    )
     roi = round(profit / total_staked * 100, 1) if total_staked else 0.0
 
     current_bet = bank_state.get("current_bet", 0)
