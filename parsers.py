@@ -240,6 +240,33 @@ def has_anomaly(game):
     )
 
 
+def has_disallowed_player_suit_pattern(player_cards):
+    """Проверяет согласованные сочетания повторяющихся мастей у игрока."""
+    suits = [
+        normalize_suit(card.get("suit"))
+        for card in (player_cards or [])
+    ]
+    count = len(suits)
+
+    if count == 2:
+        pairs = ((0, 1),)
+    elif count == 3:
+        return any(
+            suits[i] and suits[i] == suits[j]
+            for i in range(count)
+            for j in range(i + 1, count)
+        )
+    elif count in (4, 5):
+        pairs = ((0, 1), (1, 2))
+    else:
+        return False
+
+    return any(
+        suits[first] and suits[first] == suits[second]
+        for first, second in pairs
+    )
+
+
 # =====================================================================
 # ALGORITHM: 21 CLASSIC (+15 ИГР)
 # =====================================================================
@@ -250,6 +277,10 @@ def get_classic_21_prediction(game, cycle):
 
     # В обеих руках должны присутствовать карты.
     if len(player) < 2 or not dealer:
+        return None
+
+    # Пропускаем триггеры с согласованными повторяющимися мастями игрока.
+    if has_disallowed_player_suit_pattern(player):
         return None
 
     # Запрещённые метки исходной игры: #O, #X, #R.
