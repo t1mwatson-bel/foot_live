@@ -283,19 +283,45 @@ def make_result_message(pair):
     for prediction in pair:
         bet, step = _prediction_bet_and_step(prediction)
         status = prediction.get("status")
-        mark = {"win": "✅", "lose": "❌"}.get(status, "⏳")
+        mark = {"win": "✅", "lose": "❌", "recycle": "♻️"}.get(status, "⏳")
         if prediction.get("strategy") == "additional":
             label = "Дополнительная масть"
             state = bank_module.load_additional_bank()
         else:
             label = "Основная масть"
             state = bank_module.load_bank()
-        lines.append(
-            f"{label}: <b>{prediction['predicted_suit']}</b> {mark}\n"
-            f"💰 Ставка: {bet:.0f} ₽ (Д{step})\n"
-            f"🏦 Банк: <b>{state['balance']:.0f} ₽</b>"
-        )
+
+        if status == "recycle":
+            lines.append(
+                f"{label}: <b>{prediction['predicted_suit']}</b> {mark}\n"
+                f"♻️ Результат неизвестен — ставка не списана\n"
+                f"🏦 Банк: <b>{state['balance']:.0f} ₽</b>"
+            )
+        else:
+            lines.append(
+                f"{label}: <b>{prediction['predicted_suit']}</b> {mark}\n"
+                f"💰 Ставка: {bet:.0f} ₽ (Д{step})\n"
+                f"🏦 Банк: <b>{state['balance']:.0f} ₽</b>"
+            )
     return "\n".join(lines)
+
+
+def has_later_game_after(target_number, missing_dogon):
+    """True, если поток уже содержит игру после отсутствующей игры прогноза."""
+    for cached_number in games_cache:
+        offset = (int(cached_number) - int(target_number)) % GAME_CYCLE
+        if missing_dogon < offset <= 100:
+            return True
+    return False
+
+
+def mark_prediction_recycle(prediction, missing_game_number):
+    """Закрывает прогноз как неизвестный без изменения банка и догона."""
+    prediction["status"] = "recycle"
+    prediction["result_game"] = missing_game_number
+    prediction["dogon"] = None
+    prediction["close_reason"] = "result_unknown"
+    prediction["closed_at"] = datetime.now(MOSCOW_TZ).isoformat()
 
 
 # =====================================================================
@@ -435,10 +461,24 @@ def check_predictions():
 
             if not game:
                 all_games_checked = False
-                print(
-                    f"⏳ #N{target}: ждём #N{game_number} (догон {dogon})",
-                    flush=True,
-                )
+                if has_later_game_after(target, dogon):
+                    mark_prediction_recycle(prediction, game_number)
+                    telegram_api.telegram_edit(
+                        prediction.get("message_id"),
+                        make_result_message(get_prediction_pair(prediction)),
+                    )
+                    print(
+                        f"♻️ #N{target} [{algorithm}]: "
+                        f"результат #N{game_number} неизвестен; "
+                        f"прогноз закрыт без изменения банка и догона",
+                        flush=True,
+                    )
+                    changed = True
+                else:
+                    print(
+                        f"⏳ #N{target}: ждём #N{game_number} (догон {dogon})",
+                        flush=True,
+                    )
                 break
 
             found_card = parsers.check_prediction_suit(game, predicted_suit)
