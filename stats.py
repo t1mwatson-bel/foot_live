@@ -9,6 +9,9 @@ from config import (
     LOGO_URL,
     BOT_LINK,
     BRAND_NAME,
+    STATS_ADDITIONAL_HTML_FILE,
+    MAIN_ALGORITHM,
+    ADDITIONAL_ALGORITHM,
 )
 
 import bank as bank_module
@@ -23,23 +26,24 @@ def generate_html_for_algorithm(algorithm, predictions, bank_state, file_name):
         if p.get("algorithm") == algorithm
     ]
 
-    total = len(algo_predictions)
-    win = sum(1 for p in algo_predictions if p.get("status") == "win")
-    lose = sum(1 for p in algo_predictions if p.get("status") == "lose")
-    pending = sum(1 for p in algo_predictions if p.get("status") == "pending")
-    expired = sum(1 for p in algo_predictions if p.get("status") == "expired")
-
-    decided = win + lose
+    resolved_predictions = [
+        p for p in algo_predictions if p.get("status") in ("win", "lose")
+    ]
+    total = len(resolved_predictions)
+    win = sum(1 for p in resolved_predictions if p.get("status") == "win")
+    lose = sum(1 for p in resolved_predictions if p.get("status") == "lose")
+    decided = total
     winrate = round(win / decided * 100, 1) if decided else 0.0
 
     balance = bank_state.get("balance", START_BALANCE)
     start_balance = bank_state.get("start_balance", START_BALANCE)
     profit = balance - start_balance
 
-    total_staked = sum(
-        p.get("bet_amount", 0) for p in algo_predictions
-        if p.get("status") in ("win", "lose")
-    )
+    total_staked = 0.0
+    for p in resolved_predictions:
+        bets = p.get("bets") or [p.get("bet_amount", 0)]
+        step = p.get("dogon") if p.get("dogon") is not None else 0
+        total_staked += bets[step] if step < len(bets) else bets[-1]
     roi = round(profit / total_staked * 100, 1) if total_staked else 0.0
 
     current_bet = bank_state.get("current_bet", 0)
@@ -84,9 +88,9 @@ def generate_html_for_algorithm(algorithm, predictions, bank_state, file_name):
         day = created[:10] if len(created) >= 10 else "?"
         days[day][p["status"]] += 1
 
-    # Последние 30 прогнозов
+    # Последние 30 завершённых прогнозов.
     rows = []
-    for p in algo_predictions[-30:][::-1]:
+    for p in resolved_predictions[-30:][::-1]:
         status = p.get("status", "?")
         mark = {"win": "✅", "lose": "❌", "pending": "⏳",
                 "expired": "🗑️"}.get(status, "?")
@@ -141,6 +145,30 @@ def generate_html_for_algorithm(algorithm, predictions, bank_state, file_name):
             f"<td>{w}</td><td>{l}</td><td>{wr}%</td><td>{bal_str}</td></tr>"
         )
 
+    graph_entries = [
+        e for e in history if isinstance(e.get("balance_after"), (int, float))
+    ]
+    graph_values = [start_balance] + [e["balance_after"] for e in graph_entries]
+    graph_width, graph_height, graph_pad = 900, 220, 24
+    low_value, high_value = min(graph_values), max(graph_values)
+    value_span = max(high_value - low_value, 1)
+    graph_points = []
+    for index, value in enumerate(graph_values):
+        x = graph_pad + (
+            (graph_width - 2 * graph_pad) * index / max(len(graph_values) - 1, 1)
+        )
+        y = graph_height - graph_pad - (
+            (value - low_value) / value_span * (graph_height - 2 * graph_pad)
+        )
+        graph_points.append(f"{x:.1f},{y:.1f}")
+    balance_graph = (
+        f'<svg viewBox="0 0 {graph_width} {graph_height}" '
+        f'role="img" aria-label="График роста банка">'
+        f'<polyline points="{" ".join(graph_points)}" fill="none" '
+        f'stroke="#00e5ff" stroke-width="4" stroke-linecap="round" '
+        f'stroke-linejoin="round"/></svg>'
+    )
+
     updated = datetime.now(MOSCOW_TZ).strftime("%Y-%m-%d %H:%M:%S")
     profit_class = "win" if profit >= 0 else "lose"
 
@@ -182,6 +210,22 @@ h1 {
     margin: 0 0 10px 0;
     text-shadow: 0 0 20px rgba(0, 179, 255, 0.5);
 }
+.nav-links {
+    display:flex; justify-content:center; gap:12px; flex-wrap:wrap;
+    margin:18px 0 24px;
+}
+.nav-links a {
+    color:#00e5ff; border:1px solid rgba(0,229,255,.4);
+    border-radius:22px; padding:9px 18px; text-decoration:none;
+    font-weight:600;
+}
+.nav-links a.active { color:#050810; background:#00e5ff; }
+.balance-graph {
+    background:linear-gradient(145deg,#0d1b2e 0%,#0a1428 100%);
+    border:1px solid rgba(0,179,255,.25); border-radius:12px;
+    padding:12px; margin-bottom:24px;
+}
+.balance-graph svg { width:100%; height:auto; display:block; }
 h2 {
     color: #00e5ff;
     font-size: 15px;
@@ -309,6 +353,11 @@ tr:hover td { background: rgba(0, 179, 255, 0.05); }
 
 <h1>__BRAND__ — __ALGO__</h1>
 
+<div class="nav-links">
+    <a href="/" __MAIN_ACTIVE__>Основная масть</a>
+    <a href="/additional" __ADDITIONAL_ACTIVE__>Дополнительная масть</a>
+</div>
+
 <div class="cards">
 <div class="card"><div class="label">Баланс</div><div class="value">__BALANCE__ ₽</div></div>
 <div class="card"><div class="label">Профит</div><div class="value __PROFIT_CLASS__">__PROFIT__ ₽</div></div>
@@ -317,9 +366,11 @@ tr:hover td { background: rgba(0, 179, 255, 0.05); }
 <div class="card"><div class="label">Всего</div><div class="value">__TOTAL__</div></div>
 <div class="card"><div class="label">Плюсы</div><div class="value win">__WIN__</div></div>
 <div class="card"><div class="label">Минусы</div><div class="value lose">__LOSE__</div></div>
-<div class="card"><div class="label">В ожидании</div><div class="value pending">__PENDING__</div></div>
 <div class="card"><div class="label">Текущая ставка</div><div class="value">__CURRENT_BET__ ₽</div></div>
 </div>
+
+<h2>📈 Рост банка</h2>
+<div class="balance-graph">__BALANCE_GRAPH__</div>
 
 <h2>🎯 По догонам</h2>
 <table>
@@ -374,13 +425,15 @@ __ROWS__
     html = html.replace("__TOTAL__", str(total))
     html = html.replace("__WIN__", str(win))
     html = html.replace("__LOSE__", str(lose))
-    html = html.replace("__PENDING__", str(pending))
     html = html.replace("__CURRENT_BET__", f"{current_bet:.0f}")
     html = html.replace("__DOGON_ROWS__", dogon_rows or '<tr><td colspan="4">Нет данных</td></tr>')
     html = html.replace("__SUIT_ROWS__", suit_rows or '<tr><td colspan="4">Нет данных</td></tr>')
     html = html.replace("__DAY_ROWS__", day_rows or '<tr><td colspan="6">Нет данных</td></tr>')
     html = html.replace("__ROWS__", rows_html)
     html = html.replace("__UPDATED__", updated)
+    html = html.replace("__BALANCE_GRAPH__", balance_graph)
+    html = html.replace("__MAIN_ACTIVE__", 'class="active"' if algorithm == MAIN_ALGORITHM else "")
+    html = html.replace("__ADDITIONAL_ACTIVE__", 'class="active"' if algorithm == ADDITIONAL_ALGORITHM else "")
 
     try:
         with open(file_name, "w", encoding="utf-8") as f:
@@ -391,10 +444,13 @@ __ROWS__
 
 
 def generate_stats(predictions):
-    """Генерирует страницу статистики для активного алгоритма."""
-    
-    # Загружаем единый банк
-    bank_state = bank_module.load_bank()
-    
-    # Генерируем страницу сразу в файл из конфига
-    generate_html_for_algorithm("21 Classic +15", predictions, bank_state, STATS_HTML_FILE)
+    """Генерирует две независимые страницы статистики."""
+    main_bank = bank_module.load_bank()
+    additional_bank = bank_module.load_additional_bank()
+    generate_html_for_algorithm(
+        MAIN_ALGORITHM, predictions, main_bank, STATS_HTML_FILE
+    )
+    generate_html_for_algorithm(
+        ADDITIONAL_ALGORITHM, predictions, additional_bank,
+        STATS_ADDITIONAL_HTML_FILE
+    )

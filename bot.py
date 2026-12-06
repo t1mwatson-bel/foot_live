@@ -23,6 +23,8 @@ from config import (
     CLEANUP_HOUR,
     CLEANUP_MINUTE,
     CHANNEL_STATS,
+    MAIN_ALGORITHM,
+    ADDITIONAL_ALGORITHM,
 )
 
 import bank as bank_module
@@ -97,12 +99,15 @@ def generate_stats():
 # =====================================================================
 
 def refresh_pending_bets():
-    """Обновляет ставки у pending-прогнозов после смены current_bet."""
+    """Обновляет ставки pending-прогнозов из банка соответствующей стратегии."""
     for p in predictions:
         if p.get("status") == "pending" and not p.get("sent"):
-            algorithm = p.get("algorithm", "21 Classic +15")
-            new_bet, new_step, _ = bank_module.get_current_bet(algorithm)
-
+            if p.get("strategy") == "additional":
+                new_bet, new_step, _ = bank_module.get_current_additional_bet()
+            else:
+                new_bet, new_step, _ = bank_module.get_current_bet(
+                    p.get("algorithm", MAIN_ALGORITHM)
+                )
             p["bets"] = [
                 round(new_bet, 2),
                 round(new_bet * DOGON_MULT, 2),
@@ -236,41 +241,61 @@ def update_sleep_state():
 # PREDICTION MESSAGES
 # =====================================================================
 
-def make_prediction_message(prediction):
-    suit = prediction["predicted_suit"]
-    target = prediction["target_number"]
-    bet = prediction.get("bet_amount", 0)
-    step = prediction.get("bet_step", 0)
-
-    algo_text = "21 Classic +15"
-
-    return (
-        f"🎯 Игра: <b>#N{target}</b> {suit}\n"
-        f"💰 Ставка: <b>{bet:.0f} ₽</b> (Д{step})\n"
-        f"🧠 Алгоритм: <b>{algo_text}</b>"
+def get_prediction_pair(prediction):
+    """Возвращает обе записи одной пары прогнозов."""
+    pair_id = prediction.get("pair_id")
+    if not pair_id:
+        return [prediction]
+    pair = [p for p in predictions if p.get("pair_id") == pair_id]
+    return sorted(
+        pair or [prediction],
+        key=lambda p: 1 if p.get("strategy") == "additional" else 0,
     )
 
 
-def make_result_message(prediction, result):
-    suit = prediction["predicted_suit"]
-    target = prediction["target_number"]
-    mark = "✅" if result == "win" else "❌"
-
-    state = bank_module.load_bank()
-    balance = state["balance"]
-
+def _prediction_bet_and_step(prediction):
+    if prediction.get("status") in ("win", "lose"):
+        step = prediction.get("dogon", 0)
+    else:
+        step = prediction.get("bet_step", 0)
     bets = prediction.get("bets") or [prediction.get("bet_amount", 0)]
-    step = prediction.get("dogon", 0)
     bet = bets[step] if step < len(bets) else bets[-1]
+    return bet, step
 
-    algo_text = "21 Classic +15"
 
-    return (
-        f"🎯 Игра: <b>#N{target}</b> {suit}{mark}\n"
-        f"💰 Ставка: {bet:.0f} ₽ (Д{step})\n"
-        f"🏦 Банк: <b>{balance:.0f} ₽</b>\n"
-        f"🧠 Алгоритм: <b>{algo_text}</b>"
-    )
+def make_prediction_message(pair):
+    target = pair[0]["target_number"]
+    lines = [f"🎯 Игра: <b>#N{target}</b>"]
+    for prediction in pair:
+        bet, step = _prediction_bet_and_step(prediction)
+        label = "Дополнительная масть" if prediction.get("strategy") == "additional" else "Основная масть"
+        lines.append(
+            f"{label}: <b>{prediction['predicted_suit']}</b>\n"
+            f"💰 Ставка: <b>{bet:.0f} ₽</b> (Д{step})"
+        )
+    lines.append("🧠 Алгоритм: <b>21 Classic +15</b>")
+    return "\n".join(lines)
+
+
+def make_result_message(pair):
+    target = pair[0]["target_number"]
+    lines = [f"🎯 Игра: <b>#N{target}</b>"]
+    for prediction in pair:
+        bet, step = _prediction_bet_and_step(prediction)
+        status = prediction.get("status")
+        mark = {"win": "✅", "lose": "❌"}.get(status, "⏳")
+        if prediction.get("strategy") == "additional":
+            label = "Дополнительная масть"
+            state = bank_module.load_additional_bank()
+        else:
+            label = "Основная масть"
+            state = bank_module.load_bank()
+        lines.append(
+            f"{label}: <b>{prediction['predicted_suit']}</b> {mark}\n"
+            f"💰 Ставка: {bet:.0f} ₽ (Д{step})\n"
+            f"🏦 Банк: <b>{state['balance']:.0f} ₽</b>"
+        )
+    return "\n".join(lines)
 
 
 # =====================================================================
@@ -281,62 +306,65 @@ def create_predictions(game):
     game_number = game["game_number"]
     game_id = game.get("game_id")
 
-    # История игр передаётся для совместимости интерфейса парсера.
-    for prediction in parsers.get_algorithm_predictions(
+    for base_prediction in parsers.get_algorithm_predictions(
         game, GAME_CYCLE, games_history=games_cache
     ):
-        algorithm = prediction["algorithm"]
-
+        algorithm = base_prediction["algorithm"]
         trigger_key = (algorithm, game_id or game_number)
-
         if trigger_key in processed_triggers:
             continue
-
-        target_number = prediction["target_number"]
-
+        target_number = base_prediction["target_number"]
         already_exists = any(
-            entry.get("algorithm") == algorithm
-            and entry.get("target_number") == target_number
-            and entry.get("status") == "pending"
-            for entry in predictions
+            p.get("algorithm") == algorithm
+            and p.get("target_number") == target_number
+            and p.get("status") == "pending"
+            for p in predictions
         )
-
         if already_exists:
             processed_triggers.add(trigger_key)
             continue
 
-        # фиксируем все 4 ставки серии заранее
-        bet, step, _ = bank_module.get_current_bet(algorithm)
-        prediction["bets"] = [
-            round(bet, 2),
-            round(bet * DOGON_MULT, 2),
-            round(bet * DOGON_MULT ** 2, 2),
-            round(bet * DOGON_MULT ** 3, 2),
-        ]
-        prediction["bet_amount"] = prediction["bets"][0]
-        prediction["bet_step"] = step
+        additional_suit = parsers.opposite_suit(base_prediction.get("predicted_suit"))
+        if not additional_suit:
+            print(f"⚠️ Нет дополнительной масти для #N{target_number}", flush=True)
+            continue
 
-        prediction["message_id"] = None
-        prediction["sent"] = False
-
-        predictions.append(prediction)
+        pair_id = f"{game_id or game_number}:{target_number}:21classic15"
+        specs = (
+            (MAIN_ALGORITHM, "main", base_prediction["predicted_suit"]),
+            (ADDITIONAL_ALGORITHM, "additional", additional_suit),
+        )
+        for strategy_algorithm, strategy, suit in specs:
+            prediction = dict(base_prediction)
+            prediction["algorithm"] = strategy_algorithm
+            prediction["strategy"] = strategy
+            prediction["pair_id"] = pair_id
+            prediction["predicted_suit"] = suit
+            if strategy == "additional":
+                bet, step, _ = bank_module.get_current_additional_bet()
+            else:
+                bet, step, _ = bank_module.get_current_bet(strategy_algorithm)
+            prediction["bets"] = [
+                round(bet, 2),
+                round(bet * DOGON_MULT, 2),
+                round(bet * DOGON_MULT ** 2, 2),
+                round(bet * DOGON_MULT ** 3, 2),
+            ]
+            prediction["bet_amount"] = prediction["bets"][0]
+            prediction["bet_step"] = step
+            prediction["message_id"] = None
+            prediction["sent"] = False
+            predictions.append(prediction)
+            print(
+                f"🔮 {strategy_algorithm}: #N{target_number} {suit}; "
+                f"Д0–Д3 {prediction['bets'][0]:.0f}/"
+                f"{prediction['bets'][1]:.0f}/"
+                f"{prediction['bets'][2]:.0f}/"
+                f"{prediction['bets'][3]:.0f} ₽",
+                flush=True,
+            )
         processed_triggers.add(trigger_key)
         save_predictions()
-
-        print("", flush=True)
-        print("🔮 ПРОГНОЗ ПОДГОТОВЛЕН (ждём игру за 1 до цели)", flush=True)
-        print(f"🧠 Алгоритм: {algorithm}", flush=True)
-        print(f"🎯 Цель: #N{target_number}", flush=True)
-        print(f"🃏 Масть: {prediction['predicted_suit']}", flush=True)
-        print(
-            f"💰 Ставки серии: "
-            f"Д0={prediction['bets'][0]:.0f} "
-            f"Д1={prediction['bets'][1]:.0f} "
-            f"Д2={prediction['bets'][2]:.0f} "
-            f"Д3={prediction['bets'][3]:.0f}",
-            flush=True,
-        )
-        print(f"📌 Триггер: #N{game_number} (ID: {game_id})", flush=True)
 
 
 def create_prediction(game):
@@ -349,36 +377,29 @@ def create_prediction(game):
 
 def try_send_prediction(current_game_number):
     changed = False
-
+    processed_pairs = set()
     for prediction in predictions:
-        if prediction.get("status") != "pending":
+        if prediction.get("status") != "pending" or prediction.get("sent"):
             continue
-        if prediction.get("sent"):
+        pair = get_prediction_pair(prediction)
+        pair_key = prediction.get("pair_id") or id(prediction)
+        if pair_key in processed_pairs:
             continue
-
+        processed_pairs.add(pair_key)
         target = prediction.get("target_number")
         if not target:
             continue
-
         if current_game_number == target - 1 or current_game_number == target:
-            message = make_prediction_message(prediction)
-            message_id = telegram_api.telegram_send(message)
-
+            message_id = telegram_api.telegram_send(make_prediction_message(pair))
             if message_id:
-                prediction["message_id"] = message_id
-                prediction["sent"] = True
+                for item in pair:
+                    if item.get("status") == "pending":
+                        item["message_id"] = message_id
+                        item["sent"] = True
                 changed = True
-
-                print("", flush=True)
-                print("📤 ПРОГНОЗ ОТПРАВЛЕН", flush=True)
-                print(f"🎯 Цель: #N{target}", flush=True)
-                print(f"📌 Отправлен при игре #N{current_game_number}", flush=True)
+                print(f"📤 Одно сообщение с двумя прогнозами отправлено на #N{target}", flush=True)
             else:
-                print(
-                    f"❌ Не удалось отправить прогноз на #N{target}",
-                    flush=True,
-                )
-
+                print(f"❌ Не удалось отправить парный прогноз #N{target}", flush=True)
     if changed:
         save_predictions()
 
@@ -431,16 +452,20 @@ def check_predictions():
                 bets = prediction.get("bets") or [prediction.get("bet_amount", 0)]
                 actual_bet = bets[dogon] if dogon < len(bets) else bets[-1]
 
-                bank_module.apply_result(
-                    algorithm, "win", actual_bet, dogon,
-                    telegram_send_func=telegram_api.telegram_send,
-                )
-
+                if prediction.get("strategy") == "additional":
+                    bank_module.apply_additional_result(
+                        "win", actual_bet, dogon,
+                        telegram_send_func=telegram_api.telegram_send,
+                    )
+                else:
+                    bank_module.apply_result(
+                        algorithm, "win", actual_bet, dogon,
+                        telegram_send_func=telegram_api.telegram_send,
+                    )
                 refresh_pending_bets()
-
                 telegram_api.telegram_edit(
                     prediction.get("message_id"),
-                    make_result_message(prediction, "win"),
+                    make_result_message(get_prediction_pair(prediction)),
                 )
 
                 print("", flush=True)
@@ -480,16 +505,20 @@ def check_predictions():
         bets = prediction.get("bets") or [prediction.get("bet_amount", 0)]
         actual_bet = bets[DOGON_GAMES] if DOGON_GAMES < len(bets) else bets[-1]
 
-        bank_module.apply_result(
-            algorithm, "lose", actual_bet, DOGON_GAMES,
-            telegram_send_func=telegram_api.telegram_send,
-        )
-
+        if prediction.get("strategy") == "additional":
+            bank_module.apply_additional_result(
+                "lose", actual_bet, DOGON_GAMES,
+                telegram_send_func=telegram_api.telegram_send,
+            )
+        else:
+            bank_module.apply_result(
+                algorithm, "lose", actual_bet, DOGON_GAMES,
+                telegram_send_func=telegram_api.telegram_send,
+            )
         refresh_pending_bets()
-
         telegram_api.telegram_edit(
             prediction.get("message_id"),
-            make_result_message(prediction, "lose"),
+            make_result_message(get_prediction_pair(prediction)),
         )
 
         print("", flush=True)

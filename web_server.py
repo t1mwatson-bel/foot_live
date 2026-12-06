@@ -2,12 +2,11 @@ import os
 import http.server
 import socketserver
 
-from config import STATS_HTML_FILE
+from config import STATS_HTML_FILE, STATS_ADDITIONAL_HTML_FILE
 
 
 def start_web_server():
     port = int(os.getenv("PORT", 8000))
-
     try:
         os.chdir(os.path.dirname(os.path.abspath(__file__)))
     except Exception:
@@ -22,7 +21,13 @@ def start_web_server():
                 self.send_response(200)
                 self.send_header("Content-Type", "text/plain; charset=utf-8")
                 self.end_headers()
-                self.wfile.write("OK".encode("utf-8"))
+                self.wfile.write(b"OK")
+                return
+            if self.path in ("/additional", "/additional/"):
+                if os.path.exists(STATS_ADDITIONAL_HTML_FILE):
+                    self.path = "/" + STATS_ADDITIONAL_HTML_FILE
+                    return super().do_GET()
+                self.send_error(404, "Страница дополнительной масти ещё не создана")
                 return
             return super().do_GET()
 

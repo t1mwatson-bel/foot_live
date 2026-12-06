@@ -26,6 +26,18 @@ def normalize_suit(suit):
     return SUITS.get(suit)
 
 
+def opposite_suit(suit):
+    """Возвращает дополнительную масть по согласованным парам."""
+    normalized = normalize_suit(suit)
+    opposite = {
+        SUITS["\u2660"]: SUITS["\u2666"],
+        SUITS["\u2666"]: SUITS["\u2660"],
+        SUITS["\u2663"]: SUITS["\u2665"],
+        SUITS["\u2665"]: SUITS["\u2663"],
+    }
+    return opposite.get(normalized)
+
+
 def normalize_rank(rank):
     if rank is None:
         return None

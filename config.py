@@ -44,6 +44,9 @@ MOSCOW_TZ = pytz.timezone("Europe/Moscow")
 PREDICTIONS_FILE = "twentyone_predictions.json"
 OFFSET_FILE = "telegram_offset.txt"
 STATS_HTML_FILE = "stats.html"
+STATS_ADDITIONAL_HTML_FILE = "stats_additional.html"
+MAIN_ALGORITHM = "21 Classic +15"
+ADDITIONAL_ALGORITHM = "21 Classic +15 — Доп. масть"
 BANK_FILE = "bank_state.json"
 
 
