@@ -20,8 +20,7 @@ def generate_html_for_algorithm(algorithm, predictions, bank_state, file_name):
     # 1. Фильтруем прогнозы только для этого алгоритма
     algo_predictions = [
         p for p in predictions 
-        if p.get("algorithm") == algorithm or 
-        (algorithm == "Bas_v2.0" and p.get("algorithm") == "последняя 10")
+        if p.get("algorithm") == algorithm
     ]
 
     total = len(algo_predictions)
@@ -392,10 +391,10 @@ __ROWS__
 
 
 def generate_stats(predictions):
-    """Генерит страницу статистики (только для Bas_v2.0)."""
+    """Генерирует страницу статистики для активного алгоритма."""
     
     # Загружаем единый банк
     bank_state = bank_module.load_bank()
     
     # Генерируем страницу сразу в файл из конфига
-    generate_html_for_algorithm("Bas_v2.0", predictions, bank_state, STATS_HTML_FILE)
+    generate_html_for_algorithm("21 Classic +15", predictions, bank_state, STATS_HTML_FILE)
