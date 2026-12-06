@@ -100,7 +100,7 @@ def refresh_pending_bets():
     """Обновляет ставки у pending-прогнозов после смены current_bet."""
     for p in predictions:
         if p.get("status") == "pending" and not p.get("sent"):
-            algorithm = p.get("algorithm", "Bas_v2.0")
+            algorithm = p.get("algorithm", "21 Classic +15")
             new_bet, new_step, _ = bank_module.get_current_bet(algorithm)
 
             p["bets"] = [
@@ -242,7 +242,7 @@ def make_prediction_message(prediction):
     bet = prediction.get("bet_amount", 0)
     step = prediction.get("bet_step", 0)
 
-    algo_text = "Bas_v2.0"
+    algo_text = "21 Classic +15"
 
     return (
         f"🎯 Игра: <b>#N{target}</b> {suit}\n"
@@ -263,7 +263,7 @@ def make_result_message(prediction, result):
     step = prediction.get("dogon", 0)
     bet = bets[step] if step < len(bets) else bets[-1]
 
-    algo_text = "Bas_v2.0"
+    algo_text = "21 Classic +15"
 
     return (
         f"🎯 Игра: <b>#N{target}</b> {suit}{mark}\n"
@@ -281,7 +281,7 @@ def create_predictions(game):
     game_number = game["game_number"]
     game_id = game.get("game_id")
 
-    # ВАЖНО: передаём games_cache, чтобы парсер проверил N-1
+    # История игр передаётся для совместимости интерфейса парсера.
     for prediction in parsers.get_algorithm_predictions(
         game, GAME_CYCLE, games_history=games_cache
     ):
@@ -344,63 +344,6 @@ def create_prediction(game):
 
 
 # =====================================================================
-# CANCEL PREDICTION IF N+1 HAS ANOMALY
-# =====================================================================
-
-def cancel_on_next_game_anomaly(game):
-    """Если игра N+1 относительно триггера содержит аномалию —
-    отменяем прогноз, который ещё pending."""
-    game_number = game["game_number"]
-
-    # сама игра N+1 не аномальна — ничего не делаем
-    if not parsers.has_anomaly(game):
-        return
-
-    changed = False
-
-    for prediction in predictions:
-        if prediction.get("status") != "pending":
-            continue
-
-        trigger = prediction.get("trigger_number")
-        if trigger is None:
-            continue
-
-        next_num = parsers.add_game_offset(trigger, 1, GAME_CYCLE)
-
-        if next_num != game_number:
-            continue
-
-        prediction["status"] = "cancelled"
-        prediction["closed_at"] = datetime.now(MOSCOW_TZ).isoformat()
-        prediction["close_reason"] = "anomaly_next_game"
-
-        if not prediction.get("sent"):
-            print(
-                f"🚫 Прогноз на #N{prediction['target_number']} отменён: "
-                f"аномалия в #N{game_number} (N+1 от триггера "
-                f"#N{trigger})",
-                flush=True,
-            )
-        else:
-            telegram_api.telegram_edit(
-                prediction.get("message_id"),
-                f"🚫 Отменён: аномалия в #N{game_number}",
-            )
-            print(
-                f"🚫 Отправленный прогноз на #N{prediction['target_number']} "
-                f"отменён: аномалия в #N{game_number}",
-                flush=True,
-            )
-
-        changed = True
-
-    if changed:
-        save_predictions()
-        generate_stats()
-
-
-# =====================================================================
 # TRY SEND PREDICTION (за 1 игру до цели)
 # =====================================================================
 
@@ -460,7 +403,7 @@ def check_predictions():
         if not predicted_suit:
             continue
 
-        algorithm = prediction.get("algorithm", "Bas_v2.0")
+        algorithm = prediction.get("algorithm", "21 Classic +15")
 
         all_games_checked = True
 
@@ -598,8 +541,6 @@ def finalize_pending_games():
         parsers.log_game(game)
 
         # N+1 от какого-то триггера — проверяем на аномалию и отменяем
-        cancel_on_next_game_anomaly(game)
-
         if sleeping:
             print(
                 f"😴 #N{game_number}: бот спит — прогноз не создаём",
@@ -660,7 +601,6 @@ def process_telegram_updates(offset):
                     flush=True,
                 )
                 # N+1 от какого-то триггера — проверяем на аномалию
-                cancel_on_next_game_anomaly(game)
             continue
 
         if re.search(r"[✅🔰]", text):
@@ -720,8 +660,8 @@ def main():
     print("==================================================", flush=True)
     print("📡 Игры: CHANNEL_STATS", flush=True)
     print(f"⏳ Финализация: {FINALIZE_WAIT_SECONDS} сек", flush=True)
-    print("🧠 Алгоритм: Full_v1.0 (+10 игр)", flush=True)
-    print("⭕ Фильтр аномалий: #R/#O/#G/#X в триггере и N-1/N+1", flush=True)
+    print("🧠 Алгоритм: 21 Classic (+15 игр)", flush=True)
+    print("⭕ Запрет триггера: #O / #X / #R", flush=True)
     print("🎰 Фильтр: у дилера должны быть карты", flush=True)
     print(
         f"😴 Сон: с {SLEEP_HOUR:02d}:{SLEEP_MINUTE:02d} "
