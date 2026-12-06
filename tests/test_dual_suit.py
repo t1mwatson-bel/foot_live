@@ -13,6 +13,39 @@ class DualSuitTests(unittest.TestCase):
         self.assertEqual(parsers.opposite_suit("♣️"), "♥️")
         self.assertEqual(parsers.opposite_suit("♥️"), "♣️")
 
+    def test_repeated_suit_filter_rules(self):
+        same = {"suit": "♣️"}
+        other = {"suit": "♦️"}
+        third = {"suit": "♥️"}
+
+        # 2 карты: совпадение первой и второй масти блокирует игру.
+        self.assertTrue(parsers.has_disallowed_player_suit_pattern([same, same]))
+        self.assertFalse(parsers.has_disallowed_player_suit_pattern([same, other]))
+
+        # 3 карты: любая повторяющаяся масть блокирует игру.
+        self.assertTrue(parsers.has_disallowed_player_suit_pattern([same, other, same]))
+        self.assertFalse(parsers.has_disallowed_player_suit_pattern([same, other, third]))
+
+        # 4 и 5 карт: блокируются только пары 1-2 и 2-3.
+        self.assertTrue(parsers.has_disallowed_player_suit_pattern(
+            [same, same, other, third]
+        ))
+        self.assertTrue(parsers.has_disallowed_player_suit_pattern(
+            [other, same, same, third]
+        ))
+        self.assertFalse(parsers.has_disallowed_player_suit_pattern(
+            [same, other, same, third]
+        ))
+        self.assertFalse(parsers.has_disallowed_player_suit_pattern(
+            [same, other, third, same]
+        ))
+        self.assertTrue(parsers.has_disallowed_player_suit_pattern(
+            [same, other, other, third, same]
+        ))
+        self.assertFalse(parsers.has_disallowed_player_suit_pattern(
+            [same, other, third, same, other]
+        ))
+
     def test_bank_files_are_independent(self):
         with tempfile.TemporaryDirectory() as directory:
             old_main, old_extra = bank.BANK_FILE, bank.ADDITIONAL_BANK_FILE
