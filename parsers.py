@@ -1,12 +1,7 @@
 import re
 from datetime import datetime
 
-from config import (
-    MOSCOW_TZ,
-    GAME_CYCLE,
-    ENABLE_LAST_10,
-    ENABLE_FULL_V1,
-)
+from config import MOSCOW_TZ, GAME_CYCLE
 
 
 # =====================================================================
@@ -223,89 +218,48 @@ def add_game_offset(number, offset, cycle):
 # =====================================================================
 
 def has_anomaly(game):
-    """Игра содержит любую из аномалий: #R, #O, #G, #X."""
+    """Триггер запрещён только при наличии #R, #O или #X."""
     if not game:
         return True
     return bool(
         game.get("is_r")
         or game.get("is_ochko")
-        or game.get("is_g")
         or game.get("is_draw")
     )
 
 
 # =====================================================================
-# ALGORITHM: ПОСЛЕДНЯЯ 10 (С ФИЛЬТРАМИ) - СТАРЫЙ АЛГОРИТМ
+# ALGORITHM: 21 CLASSIC (+15 ИГР)
 # =====================================================================
 
-def get_last_card_prediction(game, cycle):
+def get_classic_21_prediction(game, cycle):
     player = game.get("player_cards", [])
     dealer = game.get("dealer_cards", [])
 
-    if not player:
+    # В обеих руках должны присутствовать карты.
+    if len(player) < 2 or not dealer:
         return None
 
-    # 1. У дилера должно быть 0 карт в триггере
-    if dealer:
+    # Запрещённые метки исходной игры: #O, #X, #R.
+    if game.get("is_ochko") or game.get("is_draw") or game.get("is_r"):
         return None
 
-    # 2. Нет очка в триггере
-    if game.get("is_ochko"):
+    # Вторая карта игрока должна быть числовой.
+    second_card = player[1]
+    rank = normalize_rank(second_card.get("rank"))
+    if rank not in {"6", "7", "8", "9", "10"}:
         return None
 
-        # 3. Последняя карта должна быть 10
-    last_card = player[-1]
-    last_rank = normalize_rank(last_card.get("rank"))
-
-    if last_rank != "10":
-        return None
-
-    # 3.1. Масть последней десятки должна отличаться
-    # от масти непосредственно предыдущей карты
-    if len(player) >= 2:
-        previous_card = player[-2]
-
-        last_suit = normalize_suit(last_card.get("suit"))
-        previous_suit = normalize_suit(previous_card.get("suit"))
-
-        if last_suit == previous_suit:
-            print(
-                f"⚠️ #N{game['game_number']}: "
-                f"последняя 10 и предыдущая карта одной масти — пропуск",
-                flush=True,
-            )
-            return None
-
-    # 4. Ровно ОДНА 10 у игрока
-    tens_count = sum(
-        1 for card in player
-        if normalize_rank(card.get("rank")) == "10"
-    )
-
-    if tens_count > 1:
-        print(f"⚠️ #N{game['game_number']}: >1 десятки — пропуск", flush=True)
-        return None
-
-    # 5. У игрока минимум 3 карты (фильтр от триггера 192)
-    if len(player) < 3:
-        print(f"⚠️ #N{game['game_number']}: у игрока <3 карт — пропуск", flush=True)
-        return None
-
-    # 6. Игра завершена
-    if "✅" not in game.get("raw_text", ""):
-        return None
-
-    suit = normalize_suit(last_card.get("suit"))
-
+    suit = normalize_suit(second_card.get("suit"))
     if not suit:
         return None
 
-    target_offset = len(player)
-    target_number = add_game_offset(game["game_number"], target_offset, cycle)
+    trigger_number = game["game_number"]
+    target_number = add_game_offset(trigger_number, 15, cycle)
 
     return {
-        "algorithm": "последняя 10",
-        "trigger_number": game["game_number"],
+        "algorithm": "21 Classic +15",
+        "trigger_number": trigger_number,
         "trigger_game_id": game.get("game_id"),
         "target_number": target_number,
         "predicted_suit": suit,
@@ -320,125 +274,17 @@ def get_last_card_prediction(game, cycle):
         "dogon": None,
         "message_id": None,
         "sent": False,
-        "target_offset": target_offset,
+        "target_offset": 15,
     }
 
 
 # =====================================================================
-# ALGORITHM: FULL_V1.0 (МАСТЬ ПО ПЕРВОЙ КАРТЕ, +10 ИГР)
-# =====================================================================
-
-def get_full_v1_prediction(game, cycle, games_history=None):
-    player = game.get("player_cards", [])
-    dealer = game.get("dealer_cards", [])
-
-    if not player:
-        return None
-
-    # 1. У дилера ОБЯЗАТЕЛЬНО должны быть карты (иначе аномалия)
-    if not dealer:
-        print(
-            f"⚠️ #N{game['game_number']}: у дилера нет карт — аномалия, пропуск",
-            flush=True,
-        )
-        return None
-
-    # 2. В самом триггере нет аномалий (#R/#O/#G/#X)
-    if has_anomaly(game):
-        return None
-
-    # 3. Проверка соседних игр: N-1 и N+1 не должны содержать аномалий
-    if games_history:
-        prev_num = add_game_offset(game["game_number"], -1, cycle)
-        next_num = add_game_offset(game["game_number"], 1, cycle)
-
-        prev_game = games_history.get(prev_num)
-        next_game = games_history.get(next_num)
-
-        if prev_game and has_anomaly(prev_game):
-            print(
-                f"⚠️ #N{game['game_number']}: аномалия в предыдущей "
-                f"#N{prev_num} — пропуск",
-                flush=True,
-            )
-            return None
-
-        if next_game and has_anomaly(next_game):
-            print(
-                f"⚠️ #N{game['game_number']}: аномалия в следующей "
-                f"#N{next_num} — пропуск",
-                flush=True,
-            )
-            return None
-
-    # 4. У игрока нет Туза (A) и Десятки (10)
-    for card in player:
-        rank = normalize_rank(card.get("rank"))
-        if rank in ("A", "10"):
-            return None
-
-    # 5. Берем первую карту игрока
-    first_card = player[0]
-    rank = normalize_rank(first_card.get("rank"))
-
-    # 6. Таблица маппинга масти (Full_v1.0)
-    # Q -> ♦️, J/K -> ♥️, 2/4/6/8 -> ♠️, 3/5/7/9 -> ♣️
-    if rank == "Q":
-        predicted_suit = normalize_suit("♦")
-    elif rank in ("J", "K"):
-        predicted_suit = normalize_suit("♥")
-    elif rank in ("2", "4", "6", "8"):
-        predicted_suit = normalize_suit("♠")
-    elif rank in ("3", "5", "7", "9"):
-        predicted_suit = normalize_suit("♣")
-    else:
-        return None
-
-    # 7. Триггер и цель (+10 игр)
-    trigger_number = game["game_number"]
-    target_number = add_game_offset(trigger_number, 10, cycle)
-
-    return {
-        "algorithm": "Full_v1.0",
-        "trigger_number": trigger_number,
-        "trigger_game_id": game.get("game_id"),
-        "target_number": target_number,
-        "predicted_suit": predicted_suit,
-        "trigger_player": [card_to_text(c) for c in player],
-        "trigger_dealer": [card_to_text(c) for c in dealer],
-        "trigger_player_score": game["player_score"],
-        "trigger_dealer_score": game["dealer_score"],
-        "status": "pending",
-        "created_at": datetime.now(MOSCOW_TZ).isoformat(),
-        "result_game": None,
-        "found_card": None,
-        "dogon": None,
-        "message_id": None,
-        "sent": False,
-        "target_offset": 10,
-    }
-
-
-# =====================================================================
-# ОБЩАЯ ФУНКЦИЯ ЗАПУСКА АЛГОРИТМОВ
+# ОБЩАЯ ФУНКЦИЯ ЗАПУСКА АЛГОРИТМА
 # =====================================================================
 
 def get_algorithm_predictions(game, cycle, games_history=None):
-    predictions = []
-
-    # 1. Старый алгоритм (Последняя 10)
-    if ENABLE_LAST_10:
-        p1 = get_last_card_prediction(game, cycle)
-        if p1:
-            predictions.append(p1)
-
-    # 2. Новый алгоритм (Full_v1.0)
-    if ENABLE_FULL_V1:
-        p2 = get_full_v1_prediction(game, cycle, games_history=games_history)
-        if p2:
-            predictions.append(p2)
-
-    return predictions
+    prediction = get_classic_21_prediction(game, cycle)
+    return [prediction] if prediction else []
 
 
 # =====================================================================
