@@ -63,7 +63,7 @@ def generate_html_for_algorithm(algorithm, predictions, bank_state, file_name):
     # Масти
     suits = Counter()
     suits_win = Counter()
-    for p in algo_predictions:
+    for p in resolved_predictions:
         s = p.get("predicted_suit")
         if s:
             suits[s] += 1
