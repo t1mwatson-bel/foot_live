@@ -287,10 +287,14 @@ def get_classic_21_prediction(game, cycle):
     if game.get("is_ochko") or game.get("is_draw") or game.get("is_r"):
         return None
 
-    # Вторая карта игрока должна быть числовой.
+    # Вторая карта игрока не должна быть десяткой.
     second_card = player[1]
     rank = normalize_rank(second_card.get("rank"))
-    if rank not in {"6", "7", "8", "9", "10"}:
+    if rank == "10":
+        return None
+
+    # Вторая карта игрока должна быть числовой 6, 7, 8 или 9.
+    if rank not in {"6", "7", "8", "9"}:
         return None
 
     suit = normalize_suit(second_card.get("suit"))
