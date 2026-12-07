@@ -46,6 +46,49 @@ class DualSuitTests(unittest.TestCase):
             [same, other, third, same, other]
         ))
 
+    def test_second_player_card_ten_is_skipped(self):
+        game = {
+            "game_number": 234,
+            "game_id": "777512988",
+            "player_cards": [
+                {"rank": "7", "suit": "♦️"},
+                {"rank": "10", "suit": "♣️"},
+            ],
+            "dealer_cards": [
+                {"rank": "6", "suit": "♠️"},
+                {"rank": "J", "suit": "♣️"},
+                {"rank": "8", "suit": "♥️"},
+                {"rank": "8", "suit": "♠️"},
+            ],
+            "player_score": 17,
+            "dealer_score": 24,
+            "is_ochko": False,
+            "is_draw": False,
+            "is_r": False,
+        }
+        self.assertIsNone(parsers.get_classic_21_prediction(game, 1000))
+
+    def test_ten_in_first_player_card_or_dealer_hand_does_not_block(self):
+        game = {
+            "game_number": 235,
+            "game_id": "test",
+            "player_cards": [
+                {"rank": "10", "suit": "♦️"},
+                {"rank": "9", "suit": "♣️"},
+            ],
+            "dealer_cards": [
+                {"rank": "10", "suit": "♠️"},
+            ],
+            "player_score": 19,
+            "dealer_score": 10,
+            "is_ochko": False,
+            "is_draw": False,
+            "is_r": False,
+        }
+        prediction = parsers.get_classic_21_prediction(game, 1000)
+        self.assertIsNotNone(prediction)
+        self.assertEqual(prediction["predicted_suit"], "♣️")
+
     def test_bank_files_are_independent(self):
         with tempfile.TemporaryDirectory() as directory:
             old_main, old_extra = bank.BANK_FILE, bank.ADDITIONAL_BANK_FILE
