@@ -248,12 +248,18 @@ def get_prediction_pair(prediction):
     if pair_id:
         pair = [p for p in predictions if p.get("pair_id") == pair_id]
     else:
-        pair = [
+        pair = []
+    # Совмещаем записи по target_number даже если у старой записи был
+    # несовпадающий/устаревший pair_id.
+    if len(pair) < 2:
+        by_target = [
             p for p in predictions
             if p.get("target_number") == target
             and p.get("algorithm") in (MAIN_ALGORITHM, ADDITIONAL_ALGORITHM)
             and p.get("status") == "pending"
         ]
+        known = {id(p) for p in pair}
+        pair.extend(p for p in by_target if id(p) not in known)
     if not pair:
         pair = [prediction]
     return sorted(
