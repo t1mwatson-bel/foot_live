@@ -242,14 +242,24 @@ def update_sleep_state():
 # =====================================================================
 
 def get_prediction_pair(prediction):
-    """Возвращает обе записи одной пары прогнозов."""
+    """Возвращает обе стратегии одного целевого прогноза, включая старые записи."""
     pair_id = prediction.get("pair_id")
-    if not pair_id:
-        return [prediction]
-    pair = [p for p in predictions if p.get("pair_id") == pair_id]
+    target = prediction.get("target_number")
+    if pair_id:
+        pair = [p for p in predictions if p.get("pair_id") == pair_id]
+    else:
+        pair = [
+            p for p in predictions
+            if p.get("target_number") == target
+            and p.get("algorithm") in (MAIN_ALGORITHM, ADDITIONAL_ALGORITHM)
+            and p.get("status") == "pending"
+        ]
+    if not pair:
+        pair = [prediction]
     return sorted(
-        pair or [prediction],
-        key=lambda p: 1 if p.get("strategy") == "additional" else 0,
+        pair,
+        key=lambda p: 1 if p.get("strategy") == "additional"
+        or p.get("algorithm") == ADDITIONAL_ALGORITHM else 0,
     )
 
 
@@ -340,16 +350,6 @@ def create_predictions(game):
         if trigger_key in processed_triggers:
             continue
         target_number = base_prediction["target_number"]
-        already_exists = any(
-            p.get("algorithm") == algorithm
-            and p.get("target_number") == target_number
-            and p.get("status") == "pending"
-            for p in predictions
-        )
-        if already_exists:
-            processed_triggers.add(trigger_key)
-            continue
-
         additional_suit = parsers.opposite_suit(base_prediction.get("predicted_suit"))
         if not additional_suit:
             print(f"⚠️ Нет дополнительной масти для #N{target_number}", flush=True)
@@ -360,7 +360,24 @@ def create_predictions(game):
             (MAIN_ALGORITHM, "main", base_prediction["predicted_suit"]),
             (ADDITIONAL_ALGORITHM, "additional", additional_suit),
         )
+        created_any = False
         for strategy_algorithm, strategy, suit in specs:
+            existing = next(
+                (
+                    p for p in predictions
+                    if p.get("target_number") == target_number
+                    and p.get("algorithm") == strategy_algorithm
+                    and p.get("status") == "pending"
+                ),
+                None,
+            )
+            if existing:
+                # Восстанавливаем связь старой записи с парой, не меняя её ставку,
+                # банк, догон или уже отправленное сообщение.
+                if not existing.get("pair_id"):
+                    existing["pair_id"] = pair_id
+                continue
+
             prediction = dict(base_prediction)
             prediction["algorithm"] = strategy_algorithm
             prediction["strategy"] = strategy
@@ -381,6 +398,7 @@ def create_predictions(game):
             prediction["message_id"] = None
             prediction["sent"] = False
             predictions.append(prediction)
+            created_any = True
             print(
                 f"🔮 {strategy_algorithm}: #N{target_number} {suit}; "
                 f"Д0–Д3 {prediction['bets'][0]:.0f}/"
@@ -390,7 +408,13 @@ def create_predictions(game):
                 flush=True,
             )
         processed_triggers.add(trigger_key)
-        save_predictions()
+        if created_any or any(
+            p.get("target_number") == target_number
+            and p.get("algorithm") in (MAIN_ALGORITHM, ADDITIONAL_ALGORITHM)
+            and p.get("status") == "pending"
+            for p in predictions
+        ):
+            save_predictions()
 
 
 def create_prediction(game):
@@ -408,15 +432,45 @@ def try_send_prediction(current_game_number):
         if prediction.get("status") != "pending" or prediction.get("sent"):
             continue
         pair = get_prediction_pair(prediction)
-        pair_key = prediction.get("pair_id") or id(prediction)
+        pair_key = prediction.get("pair_id") or f"target:{prediction.get('target_number')}"
         if pair_key in processed_pairs:
             continue
         processed_pairs.add(pair_key)
         target = prediction.get("target_number")
         if not target:
             continue
+
+        roles = {
+            "additional" if p.get("strategy") == "additional"
+            or p.get("algorithm") == ADDITIONAL_ALGORITHM else "main"
+            for p in pair
+        }
+        if roles != {"main", "additional"}:
+            print(
+                f"⏳ Неполная пара #N{target}: прогноз не отправлен, "
+                "ожидается основная или дополнительная масть",
+                flush=True,
+            )
+            continue
+
         if current_game_number == target - 1 or current_game_number == target:
-            message_id = telegram_api.telegram_send(make_prediction_message(pair))
+            existing_message_id = next(
+                (
+                    p.get("message_id") for p in pair
+                    if p.get("sent") and p.get("message_id")
+                ),
+                None,
+            )
+            if existing_message_id:
+                edited = telegram_api.telegram_edit(
+                    existing_message_id, make_prediction_message(pair)
+                )
+                message_id = existing_message_id if edited else telegram_api.telegram_send(
+                    make_prediction_message(pair)
+                )
+            else:
+                message_id = telegram_api.telegram_send(make_prediction_message(pair))
+
             if message_id:
                 for item in pair:
                     if item.get("status") == "pending":
