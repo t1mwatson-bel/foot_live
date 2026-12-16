@@ -14,20 +14,14 @@ def start_web_server():
 
     class StatsHandler(http.server.SimpleHTTPRequestHandler):
         def do_GET(self):
-            if self.path in ("/", "/health"):
-                if os.path.exists(STATS_HTML_FILE):
-                    self.path = "/" + STATS_HTML_FILE
-                    return super().do_GET()
+            if self.path in ("/", "/index.html", "/additional", "/additional/"):
+                self.path = "/katya.html"
+                return super().do_GET()
+            if self.path == "/health":
                 self.send_response(200)
                 self.send_header("Content-Type", "text/plain; charset=utf-8")
                 self.end_headers()
                 self.wfile.write(b"OK")
-                return
-            if self.path in ("/additional", "/additional/"):
-                if os.path.exists(STATS_ADDITIONAL_HTML_FILE):
-                    self.path = "/" + STATS_ADDITIONAL_HTML_FILE
-                    return super().do_GET()
-                self.send_error(404, "Страница дополнительной масти ещё не создана")
                 return
             return super().do_GET()
 
