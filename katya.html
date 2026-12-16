@@ -45,6 +45,21 @@ button:hover{transform:translateY(-2px);box-shadow:0 12px 36px #d7ad5a66}
 <button id="open">Открыть ❤️</button>
 <div class="footer">С ТЕПЛОМ И НЕЖНОСТЬЮ</div>
 </section>
+<section class="card hidden" id="greeting">
+<div class="ornament">✨ 🎄 ✨</div>
+<div class="kicker">самые тёплые пожелания</div>
+<h1>С Новым годом, Катюш!</h1>
+<div class="message">
+<p>Катюш, с Новым годом тебя! ❤️🎄</p>
+<p>Я хочу пожелать тебе, чтобы новый год принёс побольше спокойных и счастливых дней, чтобы поводов улыбаться было намного больше, чем поводов грустить. Чтобы всё, о чём ты мечтаешь, постепенно становилось реальностью. Чтобы рядом были люди, с которыми тепло и спокойно, а любые трудности оказывались временными.</p>
+<p>Пусть в новом году у тебя будет больше поводов гордиться собой, больше приятных неожиданностей, душевного тепла и моментов, которые хочется запомнить. Береги себя, чаще улыбайся и никогда не забывай, насколько ты замечательная. ✨</p>
+<p>И пусть подарок от меня греет тебя в холодные зимние дни, напоминает о тепле и дарит улыбку даже тогда, когда за окном мороз. 🎁❤️</p>
+<p>И пусть этот год будет к тебе добрым. А я очень хочу, чтобы в нём у нас было ещё много хороших моментов, разговоров, встреч и поводов улыбаться. ❤️</p>
+</div>
+<div class="signature">🎁 ❤️</div>
+<button id="toLetter">Письмо ❤️</button>
+<div class="footer">А ТЕПЕРЬ — НЕСКОЛЬКО СЛОВ ОТ СЕРДЦА</div>
+</section>
 <section class="card hidden" id="letter">
 <div class="ornament">✨ ❄️ ✨</div>
 <div class="kicker">только для тебя</div>
@@ -65,7 +80,8 @@ button:hover{transform:translateY(-2px);box-shadow:0 12px 36px #d7ad5a66}
 function resize(){w=c.width=innerWidth*devicePixelRatio;h=c.height=innerHeight*devicePixelRatio;c.style.width=innerWidth+'px';c.style.height=innerHeight+'px';flakes=Array.from({length:Math.min(180,Math.floor(innerWidth/5))},()=>({x:Math.random()*w,y:Math.random()*h,r:(Math.random()*2.5+.6)*devicePixelRatio,v:Math.random()*1.1+.35,s:(Math.random()-.5)*.55,a:Math.random()*.65+.2,phase:Math.random()*6.28}))}
 function draw(){x.clearRect(0,0,w,h);for(const f of flakes){f.y+=f.v*devicePixelRatio;f.x+=Math.sin(f.phase+=.008)*f.s*devicePixelRatio;if(f.y>h+8){f.y=-8;f.x=Math.random()*w}if(f.x<0)f.x=w;if(f.x>w)f.x=0;x.beginPath();x.arc(f.x,f.y,f.r,0,Math.PI*2);x.fillStyle='rgba(255,250,239,'+f.a+')';x.shadowBlur=f.r*3;x.shadowColor='#dceeff';x.fill()}if(!reduced)requestAnimationFrame(draw)}
 resize();draw();addEventListener('resize',resize);
-document.getElementById('open').addEventListener('click',()=>{document.getElementById('cover').classList.add('hidden');document.getElementById('letter').classList.remove('hidden');});
+document.getElementById('open').addEventListener('click',()=>{document.getElementById('cover').classList.add('hidden');document.getElementById('greeting').classList.remove('hidden');});
+document.getElementById('toLetter').addEventListener('click',()=>{document.getElementById('greeting').classList.add('hidden');document.getElementById('letter').classList.remove('hidden');});
 })();
 </script>
 </body></html>
