@@ -1,0 +1,74 @@
+import importlib
+import io
+import unittest
+from contextlib import redirect_stdout
+from datetime import datetime
+from unittest.mock import patch, Mock
+
+import config
+from parsers import add_game_offset
+
+
+class BotCycleTests(unittest.TestCase):
+    def setUp(self):
+        with patch.object(config, "validate_env"):
+            self.bot = importlib.import_module("bot")
+        def replace(name, value):
+            context = patch.object(self.bot, name, value)
+            context.start()
+            self.addCleanup(context.stop)
+        self.tg = Mock()
+        self.tg.telegram_send.return_value = 15
+        self.bank = Mock()
+        self.bank.load_bank.return_value = {"balance":20000}
+        self.bank.load_additional_bank.return_value = {"balance":20000}
+        for name, value in dict(predictions=[], games_cache={}, pending_games={},
+                                processed_triggers=set(), last_cleanup_date=None,
+                                telegram_api=self.tg, bank_module=self.bank,
+                                generate_stats=Mock(),save_predictions=Mock()).items():
+            replace(name,value)
+        output = redirect_stdout(io.StringIO())
+        output.__enter__()
+        self.addCleanup(output.__exit__,None,None,None)
+
+    def signal(self, target=1440):
+        return dict(pair_id="example",status="pending", target_number=target,
+                    algorithm=config.MAIN_ALGORITHM,predicted_suit="♠️",
+                    created_at=datetime.now(config.MOSCOW_TZ).isoformat(),
+                    message_id=15,bets=[50,135,364.5,984.15],sent=True)
+
+    def test_wrap_and_publication(self):
+        self.assertEqual(config.GAME_CYCLE,1440)
+        self.assertEqual(add_game_offset(720,15,1440),735)
+        self.assertEqual(add_game_offset(1426,15,1440),1)
+        item = dict(self.signal(1), sent=False, message_id=None)
+        self.bot.predictions.extend([item,dict(item,strategy="additional",
+                                                algorithm=config.ADDITIONAL_ALGORITHM)])
+        self.bot.try_send_prediction(1440)
+        self.tg.telegram_send.assert_called_once()
+        self.bot.try_send_prediction(1)
+        self.tg.telegram_send.assert_called_once()
+
+    def test_dogons_persist_through_cleanup_and_restart(self):
+        p = self.signal()
+        self.bot.predictions.append(p)
+        for k, number in enumerate([1440,1,2]):
+            self.bot.games_cache[number] = {"player_cards":[{"suit":"♣️","rank":"7"}]}
+            self.bot.check_predictions()
+            self.assertEqual(p["next_step"], k+1)
+            self.assertIn(f"#N{number%1440+1} · Д{k+1}",self.tg.telegram_edit.call_args.args[1])
+            self.bot.check_predictions()
+            self.assertEqual(self.tg.telegram_edit.call_count,k+1)
+            self.bot.cleanup_nightly()
+            self.bot.games_cache.clear()
+        self.bot.games_cache[3] = {"player_cards":[{"suit":"♠️","rank":"7"}]}
+        self.bot.check_predictions()
+        self.assertEqual((p["status"],p["dogon"],p["result_game"]),("win",3,3))
+        self.bank.apply_result.assert_called_once()
+
+    def test_cache_survives_rollover(self):
+        self.bot.games_cache.update(dict.fromkeys(range(1341,1441)))
+        self.bot.games_cache[1] = None
+        self.bot.cleanup_games_cache()
+        self.assertIn(1,self.bot.games_cache)
+        self.assertNotIn(1341,self.bot.games_cache)

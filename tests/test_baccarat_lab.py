@@ -1,0 +1,131 @@
+import json
+from pathlib import Path
+import sqlite3
+import tempfile
+import unittest
+
+from baccarat.engine import ingest, initialize, parse
+from baccarat.models import predict, NAMES
+from baccarat.replay import replay
+from baccarat.report import snapshot
+from web_server import create_app
+
+
+def post(n, player="7♣️8♠️", banker="K♠️9♥️"):
+    return f"#N{(n-1)%1440+1}. ✅8({player}) - 9({banker}) (ID: {n})"
+
+
+class LabTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name)/"test.sqlite"
+        initialize(self.path)
+        self.db = sqlite3.connect(self.path)
+        self.addCleanup(self.db.close)
+
+    def send(self, n, player="7♣8♠", eligible=True):
+        return ingest(self.db, post(n, player), n*60, n, eligible)
+
+    def original(self):
+        return snapshot(self.path)["rows"][0]
+
+    def test_parser_keeps_low_cards_and_compares_legacy(self):
+        g = parse(post(1,"2♣6♠","3♥4♦"))
+        self.assertIsNone(g["original"])
+        self.assertEqual(g["full"], "♠")
+        self.assertEqual(g["suits"], "♣♠")
+        self.assertIsNone(parse(post(1, "7♣?8♠")))
+        self.assertIsNone(parse(post(1).replace("✅","")))
+        self.assertIsNone(parse(post(1)+" #X")["full"])
+
+    def test_no_future_labels_and_banker_does_not_win(self):
+        self.send(1)
+        self.assertIsNone(self.original()["d0"])
+        self.send(16,"8♦9♣",False)
+        self.assertEqual(self.original()["profit"], -50)
+        self.send(17,"2♠3♣",False)
+        r = self.original()
+        self.assertEqual((r["profit"],r["missed"],r["dd"]), (31,1,50))
+        self.assertEqual((r["d0"],r["series"],r["flat"]), (0,100,-100))
+        self.assertEqual(r["wins"], [0,1,0,0])
+        self.assertEqual(r["roi"],16.76)
+
+    def test_all_four_losses(self):
+        self.send(1)
+        for n in range(16,20):
+            self.send(n, "A♥K♣", False)
+        r = self.original()
+        self.assertEqual((r["loss"],r["profit"],r["roi"]), (1,-1533.65,-100))
+        self.assertEqual(r["bank"],18466.35)
+
+    def test_gap_preserves_cost_without_fake_loss(self):
+        self.send(1)
+        self.send(16, "7♥8♦", False)
+        self.send(18,eligible=False)
+        r = self.original()
+        self.assertEqual((r["gap"],r["loss"],r["profit"]), (1,0,-50))
+        self.assertIsNone(r["series"])
+        self.assertEqual(self.send(17),"late")
+
+    def test_restart_cycle_duplicate(self):
+        self.send(1426)
+        self.db.close()
+        initialize(self.path)
+        self.db = sqlite3.connect(self.path)
+        self.addCleanup(self.db.close)
+        self.send(1441,eligible=False)
+        self.assertEqual(self.send(1441),"duplicate")
+        self.assertEqual(self.original()["wins"],[1,0,0,0])
+        self.assertEqual(snapshot(self.path)["recent"][0]["target"],1)
+
+    def test_night_and_outage(self):
+        self.send(1,eligible=False)
+        self.assertEqual(self.original()["open"],0)
+        self.send(2)
+        self.send(1457,eligible=False)
+        self.assertEqual(self.original()["gap"],1)
+
+    def test_learning_and_reproducibility(self):
+        history = {i:"♠♣" for i in range(100)}
+        a = predict(history, "♣","♣",{},99)
+        self.assertEqual(a,predict(history, "♣","♣",{},99))
+        self.assertEqual(set(a[0]),set(NAMES))
+        self.assertEqual(a[0]["Machine Learning"] in "♠♣",True)
+        self.assertEqual(a[0]["Mirror"],"♥")
+        self.assertNotIn("Machine Learning",predict({1:"♣♦"},"♦","♦",{},1)[0])
+
+    def test_overlap_and_immutable_picks(self):
+        self.send(1)
+        self.send(2)
+        query = "SELECT source,method,suit FROM signals ORDER BY source,method"
+        picks = self.db.execute(query).fetchall()
+        self.send(16,"8♦9♣",False)
+        self.send(17,eligible=False)
+        self.assertEqual(self.db.execute(query).fetchall(),picks)
+        self.assertEqual(self.original()["wins"],[1,1,0,0])
+        self.assertEqual(self.original()["profit"],61)
+
+    def test_offline_replay_is_separate(self):
+        lines = [json.dumps(dict(text=post(i),date=i*60,eligible=i==1,message_id=i))
+                 for i in range(1,17)]
+        result = replay(lines,self.path.with_name("offline.sqlite"))
+        self.assertEqual(result["rows"][0]["n"],1)
+        self.assertEqual(snapshot(self.path)["total"],0)
+        with self.assertRaises(FileExistsError):
+            replay(lines,self.path)
+
+    def test_web(self):
+        self.send(1)
+        client = create_app(self.path).test_client()
+        for url in ("/","/katya.html","/index.html","/health","/lab","/lab/"):
+            with client.get(url) as res:
+                self.assertEqual(res.status_code,200)
+        for url in ("/config.py","/bank_bas.json","/baccarat_lab.sqlite3","/.git/config"):
+            self.assertEqual(client.get(url).status_code,404)
+        self.assertEqual(client.get("/lab/data?model=wrong").status_code,400)
+        for model in NAMES:
+            data = client.get("/lab/data",query_string={"model":model}).get_json()
+            self.assertEqual(data["recent"],[])
+            self.assertEqual(data["total"],1)
+            self.assertNotIn("suit",data["rows"][0])

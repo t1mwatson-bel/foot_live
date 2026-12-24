@@ -32,6 +32,7 @@ import parsers
 import telegram_api
 import stats as stats_module
 import web_server
+from baccarat import observer
 
 
 validate_env()
@@ -69,6 +70,18 @@ def load_predictions():
             data = json.load(f)
 
         predictions = data if isinstance(data, list) else []
+        # Never settle a pending +15 forecast against a target wrapped at 720.
+        for item in predictions:
+            trigger = item.get("trigger_number")
+            if item.get("status") != "pending" or not trigger:
+                continue
+            corrected = parsers.add_game_offset(trigger, 15, GAME_CYCLE)
+            if item.get("target_number") == corrected:
+                continue
+            if item.get("sent") or item.get("next_step"):
+                item.update(status="recycle", close_reason="old_cycle")
+            else:
+                item["target_number"] = corrected
 
     except Exception as e:
         print(f"⚠️ Ошибка чтения {PREDICTIONS_FILE}: {e}", flush=True)
@@ -101,7 +114,7 @@ def generate_stats():
 def refresh_pending_bets():
     """Обновляет ставки pending-прогнозов из банка соответствующей стратегии."""
     for p in predictions:
-        if p.get("status") == "pending" and not p.get("sent"):
+        if p.get("status") == "pending" and not p.get("sent") and not p.get("next_step"):
             if p.get("strategy") == "additional":
                 new_bet, new_step, _ = bank_module.get_current_additional_bet()
             else:
@@ -150,12 +163,12 @@ def cleanup_nightly():
     print("🧹 НОЧНАЯ ОЧИСТКА (03:00)", flush=True)
 
     games_count = len(games_cache)
-    games_cache.clear()
-    print(f"   🗑️ games_cache: удалено {games_count} игр", flush=True)
+    cleanup_games_cache()
+    print(f"   🗑️ games_cache: удалено {games_count - len(games_cache)} игр", flush=True)
 
     pending_count = len(pending_games)
-    pending_games.clear()
-    print(f"   🗑️ pending_games: удалено {pending_count}", flush=True)
+    # Keep the last in-flight posts until their 30-second finalization.
+    print(f"   🗑️ pending_games: сохранено {pending_count}", flush=True)
 
     triggers_count = len(processed_triggers)
     processed_triggers.clear()
@@ -164,6 +177,12 @@ def cleanup_nightly():
     expired_count = 0
     for p in predictions:
         if p.get("status") == "pending":
+            try:
+                created = datetime.fromisoformat(p["created_at"])
+                if 0 <= (now-created).total_seconds() <= 60*(15 + DOGON_GAMES + 3):
+                    continue
+            except (TypeError, KeyError, ValueError):
+                pass
             p["status"] = "expired"
             p["closed_at"] = now.isoformat()
             p["close_reason"] = "nightly_cleanup"
@@ -273,7 +292,7 @@ def _prediction_bet_and_step(prediction):
     if prediction.get("status") in ("win", "lose"):
         step = prediction.get("dogon", 0)
     else:
-        step = prediction.get("bet_step", 0)
+        step = prediction.get("next_step", prediction.get("bet_step", 0))
     bets = prediction.get("bets") or [prediction.get("bet_amount", 0)]
     bet = bets[step] if step < len(bets) else bets[-1]
     return bet, step
@@ -287,9 +306,9 @@ def make_prediction_message(pair):
         label = "Дополнительная масть" if prediction.get("strategy") == "additional" else "Основная масть"
         lines.append(
             f"{label}: <b>{prediction['predicted_suit']}</b>\n"
-            f"💰 Ставка: <b>{bet:.0f} ₽</b> (Д{step})"
+            f"💰 Ставка: <b>{bet:.2f} ₽</b> (Д{step})"
         )
-    lines.append("🧠 Алгоритм: <b>21 Classic +15</b>")
+    lines.append("🧠 Алгоритм: <b>Cyber Baccarat +15</b>")
     return "\n".join(lines)
 
 
@@ -313,10 +332,16 @@ def make_result_message(pair):
                 f"♻️ Результат неизвестен — ставка не списана\n"
                 f"🏦 Банк: <b>{state['balance']:.0f} ₽</b>"
             )
+        elif status == "pending":
+            number = parsers.add_game_offset(target, step, GAME_CYCLE)
+            lines.append(
+                f"{label}: <b>{prediction['predicted_suit']}</b> {mark}\n"
+                f"💰 #N{number} · Д{step} · {bet:.2f} ₽"
+            )
         else:
             lines.append(
                 f"{label}: <b>{prediction['predicted_suit']}</b> {mark}\n"
-                f"💰 Ставка: {bet:.0f} ₽ (Д{step})\n"
+                f"💰 Ставка: {bet:.2f} ₽ (Д{step})\n"
                 f"🏦 Банк: <b>{state['balance']:.0f} ₽</b>"
             )
     return "\n".join(lines)
@@ -459,7 +484,7 @@ def try_send_prediction(current_game_number):
             )
             continue
 
-        if current_game_number == target - 1 or current_game_number == target:
+        if current_game_number in (parsers.add_game_offset(target, -1, GAME_CYCLE), target):
             existing_message_id = next(
                 (
                     p.get("message_id") for p in pair
@@ -514,7 +539,7 @@ def check_predictions():
 
         all_games_checked = True
 
-        for dogon in range(0, DOGON_GAMES + 1):
+        for dogon in range(prediction.get("next_step", 0), DOGON_GAMES + 1):
 
             game_number = parsers.add_game_offset(target, dogon, GAME_CYCLE)
             game = games_cache.get(game_number)
@@ -581,6 +606,15 @@ def check_predictions():
                 changed = True
                 all_games_checked = False
                 break
+
+            if dogon < DOGON_GAMES:
+                prediction["next_step"] = dogon + 1
+                changed = True
+                if prediction.get("message_id"):
+                    telegram_api.telegram_edit(
+                        prediction["message_id"],
+                        make_result_message(get_prediction_pair(prediction)),
+                    )
 
             if game.get("is_draw"):
                 print(
@@ -656,6 +690,7 @@ def finalize_pending_games():
             continue
 
         text = info.get("text", "")
+        observer.submit(text, info, eligible=not sleeping)
         game = parsers.parse_game_message(text)
 
         if not game:
@@ -707,6 +742,8 @@ def process_telegram_updates(offset):
             continue
 
         game_number = int(number_match.group(1))
+        if not 1 <= game_number <= GAME_CYCLE:
+            continue
 
         game = parsers.parse_game_message(text)
 
@@ -736,7 +773,10 @@ def process_telegram_updates(offset):
             if game_number in processed_triggers:
                 continue
 
+            post = update.get("channel_post") or update.get("edited_channel_post") or {}
             pending_games[game_number] = {
+                "stamp": post.get("date") or int(time.time()),
+                "message_id": post.get("message_id") or update_id,
                 "first_seen": time.time(),
                 "text": text,
             }
@@ -760,7 +800,7 @@ def cleanup_games_cache():
     if len(games_cache) <= 100:
         return
 
-    numbers = sorted(games_cache.keys())
+    numbers = list(games_cache)  # порядок поступления сохраняется и после #1440
     keep = set(numbers[-100:])
 
     for number in list(games_cache.keys()):
@@ -789,7 +829,7 @@ def main():
     print("==================================================", flush=True)
     print("📡 Игры: CHANNEL_STATS", flush=True)
     print(f"⏳ Финализация: {FINALIZE_WAIT_SECONDS} сек", flush=True)
-    print("🧠 Алгоритм: 21 Classic (+15 игр)", flush=True)
+    print("🧠 Алгоритм: Cyber Baccarat (+15 игр)", flush=True)
     print("⭕ Запрет триггера: #O / #X / #R", flush=True)
     print("🎰 Фильтр: у дилера должны быть карты", flush=True)
     print(
@@ -818,6 +858,7 @@ def main():
 
     generate_stats()
 
+    observer.start()
     threading.Thread(
         target=web_server.start_web_server,
         daemon=True,

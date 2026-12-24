@@ -352,7 +352,8 @@ tr:hover td { background: rgba(0, 179, 255, 0.05); }
 <h1>__BRAND__ — __ALGO__</h1>
 
 <div class="nav-links">
-    <a href="/" __MAIN_ACTIVE__>Основная масть</a>
+    <a href="/">Лаборатория</a>
+    <a href="/stats.html" __MAIN_ACTIVE__>Основная масть</a>
     <a href="/additional" __ADDITIONAL_ACTIVE__>Дополнительная масть</a>
 </div>
 

@@ -72,7 +72,7 @@ POLL_INTERVAL = 2.0
 
 FINALIZE_WAIT_SECONDS = 30
 
-GAME_CYCLE = 720
+GAME_CYCLE = 1440
 
 
 # =====================================================================
