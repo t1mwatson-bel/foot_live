@@ -16,10 +16,6 @@ from config import (
     DOGON_MULT,
     START_BALANCE,
     WIN_COEF,
-    SLEEP_HOUR,
-    SLEEP_MINUTE,
-    WAKE_HOUR,
-    WAKE_MINUTE,
     CLEANUP_HOUR,
     CLEANUP_MINUTE,
     CHANNEL_STATS,
@@ -48,7 +44,6 @@ processed_triggers = set()
 predictions = []
 telegram_offset = 0
 
-sleeping = False
 
 last_cleanup_date = None
 
@@ -200,60 +195,6 @@ def cleanup_nightly():
 
     print("✅ Ночная очистка завершена", flush=True)
     print("", flush=True)
-
-
-# =====================================================================
-# РАСПИСАНИЕ СНА
-# =====================================================================
-
-def is_sleep_time(now=None):
-    from datetime import time as dtime
-
-    if now is None:
-        now = datetime.now(MOSCOW_TZ)
-
-    current = now.time()
-    sleep_start = dtime(SLEEP_HOUR, SLEEP_MINUTE)
-    wake_start = dtime(WAKE_HOUR, WAKE_MINUTE)
-
-    if sleep_start <= current or current < wake_start:
-        return True
-
-    return False
-
-
-def has_pending_predictions():
-    for p in predictions:
-        if p.get("status") == "pending":
-            return True
-    return False
-
-
-def update_sleep_state():
-    global sleeping
-
-    now = datetime.now(MOSCOW_TZ)
-    sleep_now = is_sleep_time(now)
-
-    if sleep_now:
-        if not sleeping:
-            if has_pending_predictions():
-                print(
-                    "😴 Время сна. Ждём закрытия открытых прогнозов...",
-                    flush=True,
-                )
-            else:
-                sleeping = True
-                print(
-                    "😴 Время сна. Открытых прогнозов нет.",
-                    flush=True,
-                )
-        elif has_pending_predictions():
-            sleeping = False
-    else:
-        if sleeping:
-            sleeping = False
-            print("☀️ Бот проснулся.", flush=True)
 
 
 # =====================================================================
@@ -690,7 +631,7 @@ def finalize_pending_games():
             continue
 
         text = info.get("text", "")
-        observer.submit(text, info, eligible=not sleeping)
+        observer.submit(text, info, eligible=True)
         game = parsers.parse_game_message(text)
 
         if not game:
@@ -703,14 +644,6 @@ def finalize_pending_games():
 
         games_cache[game_number] = game
         parsers.log_game(game)
-
-        # N+1 от какого-то триггера — проверяем на аномалию и отменяем
-        if sleeping:
-            print(
-                f"😴 #N{game_number}: бот спит — прогноз не создаём",
-                flush=True,
-            )
-            continue
 
         create_prediction(game)
 
@@ -832,11 +765,7 @@ def main():
     print("🧠 Алгоритм: Cyber Baccarat (+15 игр)", flush=True)
     print("⭕ Запрет триггера: #O / #X / #R", flush=True)
     print("🎰 Фильтр: у дилера должны быть карты", flush=True)
-    print(
-        f"😴 Сон: с {SLEEP_HOUR:02d}:{SLEEP_MINUTE:02d} "
-        f"до {WAKE_HOUR:02d}:{WAKE_MINUTE:02d}",
-        flush=True,
-    )
+    print("🌐 Работа 24/7 без ночной паузы", flush=True)
     print(
         f"🧹 Ночная очистка: {CLEANUP_HOUR:02d}:{CLEANUP_MINUTE:02d}",
         flush=True,
@@ -868,8 +797,6 @@ def main():
 
     while True:
         try:
-            update_sleep_state()
-
             if should_cleanup_now():
                 cleanup_nightly()
 

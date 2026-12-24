@@ -72,3 +72,21 @@ class BotCycleTests(unittest.TestCase):
         self.bot.cleanup_games_cache()
         self.assertIn(1,self.bot.games_cache)
         self.assertNotIn(1341,self.bot.games_cache)
+
+    def test_round_the_clock(self):
+        self.bank.get_current_bet.return_value = (50,0,20000)
+        self.bank.get_current_additional_bet.return_value = (50,0,20000)
+        with patch.object(self.bot.observer, "submit") as submit:
+            for i,(hour,minute) in enumerate([(23,59),(0,0),(3,0),(8,59)],1):
+                now = datetime.now(config.MOSCOW_TZ).replace(hour=hour,minute=minute)
+                n = (hour*60+minute-180)%1440+1
+                self.bot.pending_games[n] = dict(first_seen=0,
+                    text=f"#N{n}. ✅8(7♣8♠) - 9(K♠9♥) (ID: {n})")
+                with patch.object(self.bot,"datetime",wraps=datetime) as clock:
+                    clock.now.return_value = now
+                    if hour == 3:
+                        self.bot.cleanup_nightly()
+                    self.bot.finalize_pending_games()
+                self.assertEqual(len(self.bot.predictions),2*i)
+                self.assertEqual(submit.call_count,i)
+                self.assertTrue(submit.call_args.kwargs["eligible"])
