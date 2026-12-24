@@ -118,10 +118,12 @@ class LabTests(unittest.TestCase):
     def test_web(self):
         self.send(1)
         client = create_app(self.path).test_client()
-        for url in ("/","/katya.html","/index.html","/health","/lab","/lab/"):
+        with client.get("/") as home:
+            self.assertIn(b"Baccarat Intelligence", home.data)
+        for url in ("/","/index.html","/health","/lab","/lab/"):
             with client.get(url) as res:
                 self.assertEqual(res.status_code,200)
-        for url in ("/config.py","/bank_bas.json","/baccarat_lab.sqlite3","/.git/config"):
+        for url in ("/katya.html","/config.py","/bank_bas.json","/baccarat_lab.sqlite3","/.git/config"):
             self.assertEqual(client.get(url).status_code,404)
         self.assertEqual(client.get("/lab/data?model=wrong").status_code,400)
         for model in NAMES:

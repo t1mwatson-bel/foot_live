@@ -44,14 +44,14 @@ def create_app(path=DB):
         except sqlite3.Error:
             return jsonify(error="Нет доступа к лаборатории"), 503
 
-    # Keep the existing landing page, reports and logo. Never serve the project tree.
+    # Keep the existing reports and logo. Never serve the project tree.
     @app.get("/additional", strict_slashes=False)
     def additional():
         return send_from_directory(ROOT, STATS_ADDITIONAL_HTML_FILE)
 
     @app.get("/<filename>")
     def legacy(filename):
-        allowed = {"katya.html", STATS_HTML_FILE, STATS_ADDITIONAL_HTML_FILE,
+        allowed = {STATS_HTML_FILE, STATS_ADDITIONAL_HTML_FILE,
                    "ChatGPT Image 5 окт. 2026 г., 22_04_47.png"}
         if filename not in allowed:
             abort(404)
