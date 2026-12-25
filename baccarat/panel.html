@@ -138,7 +138,7 @@ footer a{color:var(--gold);text-decoration:none}
 <div class="badge">Виртуально</div>
 </div></header>
 <main id="overview">
-<nav><a href="#overview" class="active">Обзор</a><a href="#models">Алгоритмы</a><a href="#history">История</a><a href="#quality">Проверка данных</a></nav>
+<nav><a href="#overview" class="active">Обзор</a><a href="#hunter">ML Hunter</a><a href="#models">Алгоритмы</a><a href="#history">История</a><a href="#quality">Проверка данных</a></nav>
 <section id="felt">
 <div><div class="tag">Последняя раздача</div><div id="round">Ожидание</div>
 <p id="observed"></p><small>1 440 игр в сутки · 1 игра в минуту</small></div>
@@ -169,6 +169,26 @@ footer a{color:var(--gold);text-decoration:none}
 <p id="note">Ждём первую раздачу.</p>
 <div id="groups"></div>
 </section>
+<section class="box" id="hunter">
+<div class="flex"><h2>ML Hunter</h2><span class="tag gold">Одна масть · Виртуально</span></div>
+<p class="explain">Отдельный банк · 25 ед. на Д0 · коэффициент 1,9 · до Д3</p>
+<div id="huntLive" class="row" aria-live="polite"></div>
+<div class="triplet" id="huntBank"></div>
+<p id="huntCount" class="row"></p>
+<div class="flex row">
+<select id="huntSuit" aria-label="Масть триггера"><option>♣</option><option>♦</option><option>♥</option><option>♠</option></select>
+<select id="huntWindow" aria-label="Окно наблюдений"><option value="50">50 игр с триггером</option><option value="100">100 игр с триггером</option><option value="300">300 игр с триггером</option><option value="500" selected>500 игр с триггером</option></select>
+</div>
+<p id="huntSample" class="row"></p>
+<div class="triplet" id="huntTimes"></div>
+<details><summary>Частота появления на каждой игре · +1…+15</summary>
+<p>Парная масть только для наблюдения. Второй ставки нет.</p>
+<table id="huntTable"></table></details>
+<details><summary>Когда Hunter начинает прогнозировать</summary>
+<p>Для каждой масти нужно минимум 50 примеров для обучения и ещё 50 для проверки. Учитываются полные отрезки из 15 игр без пропусков. Пересечение игр между обучением и проверкой исключается.</p>
+<p>Модель ищет подходящее смещение по похожим картам и двум предыдущим рукам. Нужны хотя бы 55% попаданий в обучении и 34 из 50 на свежей проверке. Это экспериментальный фильтр, который не гарантирует преимущество. Одновременно открыта максимум одна серия. Выбор масти и окна на сайте меняет только просмотр.</p></details>
+<details><summary>Последние закрытые серии Hunter</summary><div id="huntLog"></div></details>
+</section>
 <section class="box" id="models">
 <h2>Сравнение алгоритмов</h2>
 <p class="explain">Выбери строку для разбора. Д0 учитывает каждую первую попытку. В колонке «Серия» учитываются только завершённые серии.</p>
@@ -184,7 +204,7 @@ footer a{color:var(--gold);text-decoration:none}
 <section class="box" id="quality">
 <h2>Проверка данных</h2><p class="explain">Баккара · по 2 или 3 карты у игрока и банкира, от двойки до туза.</p>
 <div id="checks"></div></section>
-<footer><a href="/stats.html">Основная масть</a> &nbsp; · &nbsp; <a href="/additional">Дополнительная масть</a><br>Время по Москве · Обновление каждые 30 секунд · Лаборатория не меняет рабочий банк</footer>
+<footer><a href="/stats.html">Основная масть</a> &nbsp; · &nbsp; <a href="/additional">Дополнительная масть</a><br>Время по Москве · Обновление каждые 10 секунд · Лаборатория не меняет рабочий банк</footer>
 </main>
 <script>
 const el=id=>document.getElementById(id),fmt=n=>n.toLocaleString('ru-RU',{maximumFractionDigits:2}),
@@ -206,7 +226,22 @@ function hand(label,text){
  return '<div class="card '+('♥♦'.includes(suit)?'red':'')+'">'+rank+'<b>'+suit+'</b><span>'+rank+'</span></div>'
  }).join('')+'</div></div>'
 }
+let hunterData;
+function drawHunter(){
+ const h=hunterData;if(!h)return;
+ const a=h.active,c=h.counts,s=el('huntSuit').value,r=h.stats[s][el('huntWindow').value];
+ el('huntLive').innerHTML=a?'<em>№ '+a.number+' → № '+a.target+' &nbsp; '+a.suit+' · Д'+a.step+' · '+fmt(a.stake)+' ед.</em>':'Наблюдение · открытых серий нет';
+ el('huntBank').innerHTML=stat('Баланс',fmt(h.bank))+stat('ROI',pct(h.roi))+stat('Прогнозов',c.selected||0);
+ el('huntCount').textContent='Победы Д0–Д3 · '+h.wins.join(' / ')+' · Минусы '+(h.states.loss||0)+' · Пробелы '+(h.states.gap||0)+' · Пропуски при обучении '+(c.warmup||0)+' · Слабый сигнал '+(c.weak||0)+' · Занято '+(c.busy||0)+' · Нет резерва '+(c.funds||0);
+ el('huntSample').textContent=s+' · Полных наблюдений '+r.n+' · Первое появление зафиксировано в '+r.observed+'. Ожидание в играх по известным исходам.';
+ el('huntTimes').innerHTML=stat('Среднее',r.avg??'—')+stat('Медиана',r.median??'—')+stat('Чаще всего',r.modes.join(', ')||'—');
+ const rate=n=>r.n?pct(100*n/r.n):'—';
+ el('huntTable').innerHTML='<tr><th>Игра</th><th>'+s+'</th><th>'+r.other+' · наблюдение</th></tr>'+r.hits.map((n,i)=>'<tr><td>+'+(i+1)+'</td><td>'+rate(n)+'</td><td>'+rate(r.mirror[i])+'</td></tr>').join('');
+ el('huntLog').innerHTML=h.recent.map(([n,s,k,state,j])=>'<p>№ '+n+' · '+s+' · +'+k+' · Д'+j+' · '+({win:'Победа',loss:'Минус',gap:'Пробел'})[state]+'</p>').join('')||'<p>Пока нет закрытых серий.</p>';
+}
+el('huntSuit').onchange=el('huntWindow').onchange=drawHunter;
 function draw(d,model){
+ hunterData=d.hunter;drawHunter();
  el('round').textContent=d.hand?'№ '+fmt(d.hand[0]):'Ожидание';
  el('observed').textContent=d.last?d.last+' МСК':'Ждём первую игру';
  el('hands').innerHTML=hand('Игрок',d.hand?.[1])+hand('Банкир',d.hand?.[2]);
@@ -246,11 +281,11 @@ async function refresh(){
  if(!res.ok)throw Error();
  const data=await res.json();
  if(ticket===version){draw(data,model);el('alerts').textContent=''}
- }catch{if(ticket===version)el('alerts').textContent='Данные не обновились. Следующая попытка через 30 секунд.'}
+ }catch{if(ticket===version)el('alerts').textContent='Данные не обновились. Следующая попытка через 10 секунд.'}
 }
 el('choose').onchange=refresh;
 el('results').onclick=e=>{const tr=e.target.closest('tr');if(!tr)return;el('choose').value=tr.querySelector('button').textContent;refresh();location.hash='overview';el('analysis').scrollIntoView()};
 function highlight(){document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('active',a.hash===(location.hash||'#overview')))}
-window.onhashchange=highlight;highlight();refresh();setInterval(refresh,30000);
+window.onhashchange=highlight;highlight();refresh();setInterval(refresh,10000);
 </script>
 </html>

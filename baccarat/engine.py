@@ -5,6 +5,7 @@ from datetime import datetime
 from pathlib import Path
 
 import parsers
+from . import hunter
 from config import GAME_CYCLE, MOSCOW_TZ, WIN_COEF, DOGON_MULT, DOGON_GAMES
 from .models import OFFSET, NAMES, predict
 
@@ -35,6 +36,7 @@ def initialize(path=DB):
     with closing(sqlite3.connect(path)) as db:
         db.execute("PRAGMA journal_mode=WAL")
         db.executescript(SCHEMA)
+        hunter.initialize(db)
 
 
 def parse(text):
@@ -131,6 +133,7 @@ def ingest(db, text, stamp, message_id, eligible=True):
                     None, g["low"], 0, missing,
                     eligible, g["original"], None))
         settle(db, seq, g)
+        hunter.update(db, seq, g, eligible)
         if eligible and g["original"]:
             history = dict(db.execute("SELECT seq,suits FROM games WHERE seq>? ORDER BY seq",
                                       (seq-600,)))
