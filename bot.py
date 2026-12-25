@@ -10,7 +10,6 @@ from config import (
     MOSCOW_TZ,
     PREDICTIONS_FILE,
     POLL_INTERVAL,
-    FINALIZE_WAIT_SECONDS,
     GAME_CYCLE,
     DOGON_GAMES,
     DOGON_MULT,
@@ -162,7 +161,6 @@ def cleanup_nightly():
     print(f"   🗑️ games_cache: удалено {games_count - len(games_cache)} игр", flush=True)
 
     pending_count = len(pending_games)
-    # Keep the last in-flight posts until their 30-second finalization.
     print(f"   🗑️ pending_games: сохранено {pending_count}", flush=True)
 
     triggers_count = len(processed_triggers)
@@ -617,15 +615,7 @@ def check_predictions():
 # =====================================================================
 
 def finalize_pending_games():
-    now = time.time()
-    ready = []
-
-    for game_number, info in list(pending_games.items()):
-        first_seen = info.get("first_seen", now)
-        if now - first_seen >= FINALIZE_WAIT_SECONDS:
-            ready.append(game_number)
-
-    for game_number in ready:
+    for game_number in list(pending_games):
         info = pending_games.pop(game_number, None)
         if not info:
             continue
@@ -636,8 +626,7 @@ def finalize_pending_games():
 
         if not game:
             print(
-                f"⚠️ #N{game_number} не удалось разобрать "
-                f"после {FINALIZE_WAIT_SECONDS} секунд",
+                f"⚠️ #N{game_number} не удалось разобрать",
                 flush=True,
             )
             continue
@@ -678,20 +667,17 @@ def process_telegram_updates(offset):
         if not 1 <= game_number <= GAME_CYCLE:
             continue
 
-        game = parsers.parse_game_message(text)
-
-        # проверяем, не пора ли отправить прогноз
-        try_send_prediction(game_number)
-
+        # Collapse consecutive edits already in this response without waiting.
         if game_number in pending_games:
-            pending_games[game_number]["text"] = text
-            print(
-                f"🔄 Обновлена игра #N{game_number} "
-                f"до окончания {FINALIZE_WAIT_SECONDS} секунд",
-                flush=True,
-            )
+            if re.search(r"[✅🔰]", text):
+                pending_games[game_number]["text"] = text
             continue
+        if pending_games:
+            finalize_pending_games()
+            check_predictions()
 
+        try_send_prediction(game_number)
+        game = parsers.parse_game_message(text)
         if game_number in games_cache:
             if game:
                 games_cache[game_number] = game
@@ -710,18 +696,10 @@ def process_telegram_updates(offset):
             pending_games[game_number] = {
                 "stamp": post.get("date") or int(time.time()),
                 "message_id": post.get("message_id") or update_id,
-                "first_seen": time.time(),
                 "text": text,
             }
 
-            print("", flush=True)
-            print(f"👀 НОВАЯ ИГРА #N{game_number}", flush=True)
-            print(
-                f"⏳ Увидели завершение — ждём "
-                f"{FINALIZE_WAIT_SECONDS} секунд",
-                flush=True,
-            )
-
+    finalize_pending_games()
     return offset
 
 
@@ -761,7 +739,7 @@ def main():
     print("🚀 OLD_GROUP — TELEGRAM STATS FORECAST", flush=True)
     print("==================================================", flush=True)
     print("📡 Игры: CHANNEL_STATS", flush=True)
-    print(f"⏳ Финализация: {FINALIZE_WAIT_SECONDS} сек", flush=True)
+    print("⚡ Финализация сразу по ✅ или 🔰", flush=True)
     print("🧠 Алгоритм: Cyber Baccarat (+15 игр)", flush=True)
     print("⭕ Запрет триггера: #O / #X / #R", flush=True)
     print("🎰 Фильтр: у дилера должны быть карты", flush=True)
@@ -801,7 +779,6 @@ def main():
                 cleanup_nightly()
 
             telegram_offset = process_telegram_updates(telegram_offset)
-            finalize_pending_games()
             check_predictions()
             cleanup_games_cache()
             cleanup_predictions()

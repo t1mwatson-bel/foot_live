@@ -90,3 +90,18 @@ class BotCycleTests(unittest.TestCase):
                 self.assertEqual(len(self.bot.predictions),2*i)
                 self.assertEqual(submit.call_count,i)
                 self.assertTrue(submit.call_args.kwargs["eligible"])
+
+    def test_instant_final_in_same_batch(self):
+        texts = ["#N4. (7♣8♠) (K♠9♥)", "#N5. ✅8(7♣8♠) - 9(K♠9♥)",
+                 "#N5. ✅8(7♣8♦) - 9(K♠9♥)", "#N6. 🔰8(7♣8♠) - 9(K♠9♥)"]
+        self.tg.get_updates.return_value = [dict(update_id=i,text=t) for i,t in enumerate(texts)]
+        self.tg.extract_channel_post.side_effect = lambda u: (1,u["text"])
+        order = []
+        with patch.object(self.bot.observer,"submit") as submit, patch.object(
+            self.bot,"create_prediction",side_effect=lambda g: order.append(g["game_number"])
+        ), patch.object(self.bot,"try_send_prediction",side_effect=lambda n: order.append(-n)):
+            self.bot.process_telegram_updates(0)
+            self.assertEqual(order,[-4,-5,5,-6,6])
+            self.assertEqual(submit.call_count,2)
+            self.assertEqual(submit.call_args_list[0].args[0],texts[2])
+            self.assertFalse(self.bot.pending_games)
