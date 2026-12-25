@@ -66,6 +66,11 @@ def load_predictions():
         predictions = data if isinstance(data, list) else []
         # Never settle a pending +15 forecast against a target wrapped at 720.
         for item in predictions:
+            # Preserve existing paired forecasts and history across the display rename.
+            if item.get("algorithm") == "21 Classic +15":
+                item["algorithm"] = MAIN_ALGORITHM
+            elif item.get("algorithm") == "21 Classic +15 — Доп. масть":
+                item["algorithm"] = ADDITIONAL_ALGORITHM
             trigger = item.get("trigger_number")
             if item.get("status") != "pending" or not trigger:
                 continue
@@ -325,7 +330,7 @@ def create_predictions(game):
             print(f"⚠️ Нет дополнительной масти для #N{target_number}", flush=True)
             continue
 
-        pair_id = f"{game_id or game_number}:{target_number}:21classic15"
+        pair_id = f"{game_id or game_number}:{target_number}:baccarat15"
         specs = (
             (MAIN_ALGORITHM, "main", base_prediction["predicted_suit"]),
             (ADDITIONAL_ALGORITHM, "additional", additional_suit),
@@ -474,7 +479,7 @@ def check_predictions():
         if not predicted_suit:
             continue
 
-        algorithm = prediction.get("algorithm", "21 Classic +15")
+        algorithm = prediction.get("algorithm", MAIN_ALGORITHM)
 
         all_games_checked = True
 
@@ -621,12 +626,12 @@ def finalize_pending_games():
             continue
 
         text = info.get("text", "")
-        observer.submit(text, info, eligible=True)
         game = parsers.parse_game_message(text)
+        observer.submit(text, info, eligible=True)
 
         if not game:
             print(
-                f"⚠️ #N{game_number} не удалось разобрать",
+                f"⚠️ #N{game_number} неполная или некорректная раздача баккары",
                 flush=True,
             )
             continue
@@ -742,7 +747,7 @@ def main():
     print("⚡ Финализация сразу по ✅ или 🔰", flush=True)
     print("🧠 Алгоритм: Cyber Baccarat (+15 игр)", flush=True)
     print("⭕ Запрет триггера: #O / #X / #R", flush=True)
-    print("🎰 Фильтр: у дилера должны быть карты", flush=True)
+    print("🎰 Фильтр: у игрока и банкира по 2–3 карты", flush=True)
     print("🌐 Работа 24/7 без ночной паузы", flush=True)
     print(
         f"🧹 Ночная очистка: {CLEANUP_HOUR:02d}:{CLEANUP_MINUTE:02d}",

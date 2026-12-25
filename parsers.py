@@ -1,7 +1,7 @@
 import re
 from datetime import datetime
 
-from config import MOSCOW_TZ, GAME_CYCLE
+from config import MOSCOW_TZ, GAME_CYCLE, MAIN_ALGORITHM
 
 
 # =====================================================================
@@ -48,7 +48,7 @@ def normalize_rank(rank):
         rank = "A"
 
     if rank in {
-        "6", "7", "8", "9", "10",
+        "2", "3", "4", "5", "6", "7", "8", "9", "10",
         "J", "Q", "K", "A",
     }:
         return rank
@@ -81,32 +81,20 @@ def cards_to_text(cards):
 
 
 # =====================================================================
-# CYBER 21 SCORE
-# =====================================================================
-
-CARD_VALUES = {
-    "6": 6, "7": 7, "8": 8, "9": 9, "10": 10,
-    "J": 2, "Q": 3, "K": 4, "A": 11,
-}
+# Baccarat — последняя цифра суммы очков руки.
+CARD_VALUES = {str(n): n for n in range(2, 10)}
+CARD_VALUES.update({"A": 1, "10": 0, "J": 0, "Q": 0, "K": 0})
 
 
-def cyber21_score(cards):
-    total = 0
-
-    for card in cards:
-        rank = normalize_rank(card.get("rank"))
-        if rank in CARD_VALUES:
-            total += CARD_VALUES[rank]
-
-    return total
+def baccarat_score(cards):
+    return sum(CARD_VALUES[normalize_rank(c["rank"])] for c in cards) % 10
 
 
-# =====================================================================
 # PARSE CARDS
 # =====================================================================
 
 CARD_RE = re.compile(
-    r"(10|[6-9AJQK])\s*"
+    r"(10|[2-9AJQKА])\s*"
     r"(\u2660|\u2663|\u2666|\u2665)"
     r"\ufe0f?"
 )
@@ -157,20 +145,24 @@ def parse_game_message(text):
     player_cards = parse_cards(player_text)
     dealer_cards = parse_cards(dealer_text)
 
-    if not player_cards:
+    if not 1 <= game_number <= GAME_CYCLE:
+        return None
+    if any(CARD_RE.sub("", hand).strip(" ,\t\n") for hand in groups[:2]):
+        return None
+    if not (2 <= len(player_cards) <= 3 and 2 <= len(dealer_cards) <= 3):
         return None
 
-    player_score = cyber21_score(player_cards)
-    dealer_score = cyber21_score(dealer_cards)
+    player_score = baccarat_score(player_cards)
+    dealer_score = baccarat_score(dealer_cards)
 
     id_match = re.search(r"ID:\s*(\d+)", text)
     game_id = id_match.group(1) if id_match else None
 
     is_draw = bool(re.search(r"#X\b", text))
-    is_ochko = bool(re.search(r"#O\b", text))
+    has_o_tag = bool(re.search(r"#O\b", text))
     is_r = bool(re.search(r"#R\b", text))
     is_g = bool(re.search(r"#G\b", text))
-    is_finished = bool(re.search(r"✅", text))
+    is_finished = bool(re.search(r"[✅🔰]", text))
 
     return {
         "game_number": game_number,
@@ -180,7 +172,7 @@ def parse_game_message(text):
         "player_score": player_score,
         "dealer_score": dealer_score,
         "is_draw": is_draw,
-        "is_ochko": is_ochko,
+        "has_o_tag": has_o_tag,
         "is_r": is_r,
         "is_g": is_g,
         "is_finished": is_finished,
@@ -199,14 +191,14 @@ def log_game(game):
     print("", flush=True)
     print("────────────────────────────────────", flush=True)
     print(f"🔒 ИГРА ЗАФИКСИРОВАНА #N{game['game_number']}", flush=True)
-    print(f"👤 P: {game['player_score']} ({cards_to_text(player)})", flush=True)
-    print(f"🎰 D: {game['dealer_score']} ({cards_to_text(dealer)})", flush=True)
+    print(f"👤 Игрок: {game['player_score']} ({cards_to_text(player)})", flush=True)
+    print(f"🎰 Банкир: {game['dealer_score']} ({cards_to_text(dealer)})", flush=True)
 
     if game.get("is_draw"):
         print("🔰 #X — НИЧЬЯ", flush=True)
 
-    if game.get("is_ochko"):
-        print("⭕ #O — ОЧКО", flush=True)
+    if game.get("has_o_tag"):
+        print("⭕ #O", flush=True)
 
     if game.get("is_g"):
         print("🟢 #G — АНОМАЛИЯ", flush=True)
@@ -235,7 +227,7 @@ def has_anomaly(game):
         return True
     return bool(
         game.get("is_r")
-        or game.get("is_ochko")
+        or game.get("has_o_tag")
         or game.get("is_draw")
     )
 
@@ -268,15 +260,15 @@ def has_disallowed_player_suit_pattern(player_cards):
 
 
 # =====================================================================
-# ALGORITHM: 21 CLASSIC (+15 ИГР)
+# ALGORITHM: CYBER BACCARAT (+15 ИГР)
 # =====================================================================
 
-def get_classic_21_prediction(game, cycle):
+def get_baccarat_prediction(game, cycle):
     player = game.get("player_cards", [])
     dealer = game.get("dealer_cards", [])
 
     # В обеих руках должны присутствовать карты.
-    if len(player) < 2 or not dealer:
+    if len(player) not in (2, 3) or len(dealer) not in (2, 3):
         return None
 
     # Пропускаем триггеры с согласованными повторяющимися мастями игрока.
@@ -284,7 +276,7 @@ def get_classic_21_prediction(game, cycle):
         return None
 
     # Запрещённые метки исходной игры: #O, #X, #R.
-    if game.get("is_ochko") or game.get("is_draw") or game.get("is_r"):
+    if game.get("has_o_tag") or game.get("is_draw") or game.get("is_r"):
         return None
 
     # Вторая карта игрока не должна быть десяткой.
@@ -305,7 +297,7 @@ def get_classic_21_prediction(game, cycle):
     target_number = add_game_offset(trigger_number, 15, cycle)
 
     return {
-        "algorithm": "21 Classic +15",
+        "algorithm": MAIN_ALGORITHM,
         "trigger_number": trigger_number,
         "trigger_game_id": game.get("game_id"),
         "target_number": target_number,
@@ -330,7 +322,7 @@ def get_classic_21_prediction(game, cycle):
 # =====================================================================
 
 def get_algorithm_predictions(game, cycle, games_history=None):
-    prediction = get_classic_21_prediction(game, cycle)
+    prediction = get_baccarat_prediction(game, cycle)
     return [prediction] if prediction else []
 
 

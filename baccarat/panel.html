@@ -176,13 +176,13 @@ footer a{color:var(--gold);text-decoration:none}
 <thead><tr><th>Алгоритм</th><th>Попыток Д0</th><th>Д0</th><th>Серия</th><th>ROI без догонов</th><th>ROI общий</th><th>Итог, ед.</th><th>Макс. просадка</th></tr></thead>
 <tbody id="results"></tbody></table></div>
 <details><summary>Как сравниваются результаты</summary><p id="terms"></p>
-<p>Original повторяет выбор масти действующего алгоритма. Mirror берёт парную масть. Full Parser может выбрать другие триггеры. Все варианты сверяются по полной руке игрока. Для обучения используются только уже известные исходы. Ни один вариант не публикует сигналы.</p></details>
+<p>Original повторяет выбор масти действующего алгоритма. Mirror берёт парную масть. Full Parser теперь показывает архив. Все варианты сверяются по полной руке игрока. Для обучения используются только уже известные исходы. Ни один вариант не публикует сигналы.</p></details>
 </section>
 <section class="box" id="history">
 <h2>История серий</h2><p class="explain">Последние 30 закрытых серий выбранной модели. Раскрой строку, чтобы увидеть карты игрока и расчёт каждого шага.</p><div id="log"></div>
 </section>
 <section class="box" id="quality">
-<h2>Проверка данных</h2><p class="explain">Сравнение действующего парсера с полным набором карт по всем принятым раздачам.</p>
+<h2>Проверка данных</h2><p class="explain">Баккара · по 2 или 3 карты у игрока и банкира, от двойки до туза.</p>
 <div id="checks"></div></section>
 <footer><a href="/stats.html">Основная масть</a> &nbsp; · &nbsp; <a href="/additional">Дополнительная масть</a><br>Время по Москве · Обновление каждые 30 секунд · Лаборатория не меняет рабочий банк</footer>
 </main>
@@ -237,7 +237,7 @@ function draw(d,model){
  el('terms').textContent='Фиксированная ставка по шагам '+d.stakes.map(fmt).join(' → ')+' ед. Коэффициент '+fmt(d.coef)+'. Общий ROI равен сумме результатов всех рассчитанных шагов, делённой на оборот. Частичные расходы открытых и прерванных серий включены. Виртуальный расчёт продолжается даже при отрицательном балансе.';
  const open=new Set([...document.querySelectorAll('#log details[open]')].map(e=>e.dataset.key));
  el('log').innerHTML=d.recent.map(x=>'<details data-key="'+x.stamp+'" '+(open.has(x.stamp)?'open':'')+'><summary>'+x.stamp+' · <strong>#'+x.number+' → #'+x.target+' '+x.suit+'</strong> · '+(x.state==='gap'?'Пропуск':x.state==='loss'?'Минус':'Д'+x.step)+' · '+tone(x.pnl)+'</summary><p>Триггер '+x.hand+'</p>'+x.bets.map(b=>'<p>Д'+b.step+' · '+b.cards+' · '+tone(b.profit)+'</p>').join('')+'</details>').join('')||'<p>Закрытых серий пока нет.</p>';
- el('checks').innerHTML='<div class="triplet">'+stat('С картами 2–5',d.low)+stat('Другой сигнал',d.changed)+stat('Пробелы в нумерации',d.missing)+'</div><p>Попаданий, не видимых старому парсеру у '+model+' — '+r.missed+'.</p><p>Не разобрано '+(d.audit.invalid||0)+' · Дубли '+(d.audit.duplicate||0)+' · Опоздали '+(d.audit.late||0)+'</p>';
+ el('checks').innerHTML='<div class="triplet">'+stat('С картами 2–5',d.low)+stat('Всего принято',d.total)+stat('Пробелы в нумерации',d.missing)+'</div><p>Не разобрано '+(d.audit.invalid||0)+' · Дубли '+(d.audit.duplicate||0)+' · Опоздали '+(d.audit.late||0)+'</p>';
 }
 async function refresh(){
  const ticket=++version,model=el('choose').value;

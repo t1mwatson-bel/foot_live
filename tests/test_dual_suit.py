@@ -62,11 +62,11 @@ class DualSuitTests(unittest.TestCase):
             ],
             "player_score": 17,
             "dealer_score": 24,
-            "is_ochko": False,
+            "has_o_tag": False,
             "is_draw": False,
             "is_r": False,
         }
-        self.assertIsNone(parsers.get_classic_21_prediction(game, 1000))
+        self.assertIsNone(parsers.get_baccarat_prediction(game, 1000))
 
     def test_ten_in_first_player_card_or_dealer_hand_does_not_block(self):
         game = {
@@ -78,14 +78,15 @@ class DualSuitTests(unittest.TestCase):
             ],
             "dealer_cards": [
                 {"rank": "10", "suit": "♠️"},
+                {"rank": "3", "suit": "♥️"},
             ],
             "player_score": 19,
             "dealer_score": 10,
-            "is_ochko": False,
+            "has_o_tag": False,
             "is_draw": False,
             "is_r": False,
         }
-        prediction = parsers.get_classic_21_prediction(game, 1000)
+        prediction = parsers.get_baccarat_prediction(game, 1000)
         self.assertIsNotNone(prediction)
         self.assertEqual(prediction["predicted_suit"], "♣️")
 
@@ -115,3 +116,15 @@ class DualSuitTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class BaccaratHands(unittest.TestCase):
+    def test_baccarat_points(self):
+        for rank,value in zip("2 3 4 5 6 7 8 9 10 J Q K A".split(),[2,3,4,5,6,7,8,9,0,0,0,0,1]):
+            game=parsers.parse_game_message(f"#N534 ✅({rank}♠10♣) - (А♥9♦5♣)")
+            self.assertEqual((game["player_score"],game["dealer_score"]),(value,5))
+
+    def test_partial_then_complete(self):
+        self.assertIsNone(parsers.parse_game_message("#N534 ✅(6♠10♣) - (10♣)"))
+        game=parsers.parse_game_message("#N534 ✅(6♠10♣) - (3♥10♣)")
+        self.assertEqual((game["player_score"],game["dealer_score"]),(6,3))
+        self.assertIsNone(parsers.parse_game_message("#N534 ✅(2♣3♥4♦5♣) - (3♥10♣)"))

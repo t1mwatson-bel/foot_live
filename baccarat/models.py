@@ -10,7 +10,7 @@ OFFSET = 15
 NAMES = {
     "Original": "Вторая карта по действующему алгоритму",
     "Mirror": "Парная масть по правилам бота",
-    "Full Parser": "Та же логика с картами от 2 до туза",
+    "Full Parser": "Архив до перехода на единый парсер баккары",
     "First Card": "Масть первой карты игрока",
     "Frequency": "Частая масть за 20 или 60 игр. Окно выбирается по прошлым Д0",
     "Pattern": "Масть через 15 игр после такой же пары первых мастей",
@@ -43,9 +43,9 @@ def logistic(pairs, hand):
     return [sum(a*b for a, b in zip(x, w)) for w in weights]
 
 
-def predict(history, original, full, past, seed):
+def predict(history, original, past, seed):
     """history maps absolute game index to player suits, past holds settled D0 only."""
-    picks = {"Full Parser": full} if full else {}
+    picks = {}
     if not original:
         return picks, {}
     n = max(history)

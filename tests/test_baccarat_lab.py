@@ -30,14 +30,13 @@ class LabTests(unittest.TestCase):
     def original(self):
         return snapshot(self.path)["rows"][0]
 
-    def test_parser_keeps_low_cards_and_compares_legacy(self):
+    def test_parser_keeps_low_cards_in_both_hands(self):
         g = parse(post(1,"2♣6♠","3♥4♦"))
-        self.assertIsNone(g["original"])
-        self.assertEqual(g["full"], "♠")
+        self.assertEqual(g["original"], "♠")
         self.assertEqual(g["suits"], "♣♠")
         self.assertIsNone(parse(post(1, "7♣?8♠")))
         self.assertIsNone(parse(post(1).replace("✅","")))
-        self.assertIsNone(parse(post(1)+" #X")["full"])
+        self.assertIsNone(parse(post(1)+" #X")["original"])
 
     def test_no_future_labels_and_banker_does_not_win(self):
         self.send(1)
@@ -46,7 +45,7 @@ class LabTests(unittest.TestCase):
         self.assertEqual(self.original()["profit"], -50)
         self.send(17,"2♠3♣",False)
         r = self.original()
-        self.assertEqual((r["profit"],r["missed"],r["dd"]), (31,1,50))
+        self.assertEqual((r["profit"],r["missed"],r["dd"]), (31,0,50))
         self.assertEqual((r["d0"],r["series"],r["flat"]), (0,100,-100))
         self.assertEqual(r["wins"], [0,1,0,0])
         self.assertEqual(r["roi"],16.76)
@@ -88,12 +87,12 @@ class LabTests(unittest.TestCase):
 
     def test_learning_and_reproducibility(self):
         history = {i:"♠♣" for i in range(100)}
-        a = predict(history, "♣","♣",{},99)
-        self.assertEqual(a,predict(history, "♣","♣",{},99))
-        self.assertEqual(set(a[0]),set(NAMES))
+        a = predict(history, "♣",{},99)
+        self.assertEqual(a,predict(history, "♣",{},99))
+        self.assertEqual(set(a[0]),set(NAMES)-{"Full Parser"})
         self.assertEqual(a[0]["Machine Learning"] in "♠♣",True)
         self.assertEqual(a[0]["Mirror"],"♥")
-        self.assertNotIn("Machine Learning",predict({1:"♣♦"},"♦","♦",{},1)[0])
+        self.assertNotIn("Machine Learning",predict({1:"♣♦"},"♦",{},1)[0])
 
     def test_overlap_and_immutable_picks(self):
         self.send(1)

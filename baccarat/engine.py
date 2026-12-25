@@ -1,5 +1,4 @@
 """One SQLite transaction per finalized round. No Telegram or bank access."""
-import re
 import sqlite3
 from contextlib import closing
 from datetime import datetime
@@ -11,7 +10,6 @@ from .models import OFFSET, NAMES, predict
 
 DB = Path(__file__).resolve().parent.parent / "baccarat_lab.sqlite3"
 STAKES = tuple(round(5000 * DOGON_MULT**k) for k in range(DOGON_GAMES+1))
-CARD = re.compile(r"(10|[2-9AJQKА])\s*([♠♣♥♦])\ufe0f?")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS games(
  seq INTEGER PRIMARY KEY, number INTEGER, uid TEXT UNIQUE, stamp INTEGER,
@@ -40,41 +38,20 @@ def initialize(path=DB):
 
 
 def parse(text):
-    number = re.search(r"#N(\d+)\b", text)
-    groups = re.findall(r"\(([^()]*)\)", text)
-    if not number or len(groups) < 2 or not re.search("[✅🔰]", text):
+    game = parsers.parse_game_message(text)
+    if not game or not game["is_finished"]:
         return None
-    n = int(number[1])
-    if not 1 <= n <= GAME_CYCLE:
-        return None
-    hands = []
-    for group in groups[:2]:
-        if CARD.sub("", group).strip(" ,\t\n"):
-            return None
-        cards = [{"rank": r.replace("А", "A"), "suit": parsers.normalize_suit(s)}
-                 for r, s in CARD.findall(group)]
-        if len(cards) < 2:
-            return None
-        hands.append(cards)
-    old = parsers.parse_game_message(text)
-    game = dict(old or {}, game_number=n, player_cards=hands[0], dealer_cards=hands[1],
-                player_score=0, dealer_score=0, is_draw="#X" in text,
-                is_r="#R" in text, is_ochko="#O" in text)
-
-    def signal(g):
-        result = g and parsers.get_classic_21_prediction(g, GAME_CYCLE)
-        return result["predicted_suit"][0] if result else None
+    result = parsers.get_baccarat_prediction(game, GAME_CYCLE)
+    player, banker = game["player_cards"], game["dealer_cards"]
 
     def cards_text(hand):
         return "".join(c["rank"] + c["suit"][0] for c in hand)
 
-    gid = re.search(r"ID:\s*(\d+)", text)
-    return dict(number=n, gid=gid[1] if gid else None,
-                player=cards_text(hands[0]), banker=cards_text(hands[1]),
-                suits="".join(c["suit"][0] for c in hands[0]),
-                legacy="".join(c["suit"][0] for c in (old or {}).get("player_cards", [])),
-                low=int(any(c["rank"] in "2345" for h in hands for c in h)),
-                original=signal(old), full=signal(game))
+    return dict(number=game["game_number"], gid=game["game_id"],
+                player=cards_text(player), banker=cards_text(banker),
+                suits="".join(c["suit"][0] for c in player),
+                low=int(any(c["rank"] in "2345" for c in player + banker)),
+                original=result["predicted_suit"][0] if result else None)
 
 
 def recent_accuracy(db):
@@ -103,7 +80,7 @@ def settle(db, seq, game):
         pnl = round(stake * (WIN_COEF-1)) if hit else -stake
         db.execute("INSERT INTO bets VALUES(?,?,?,?,?,?,?,?)",
                    (seq, source, method, step, stake, pnl, hit,
-                    hit and suit not in game["legacy"]))
+                    0))
         state = "win" if hit else "loss" if step == DOGON_GAMES else "open"
         db.execute("""UPDATE signals SET state=?,step=?,due=?
                       WHERE source=? AND method=?""",
@@ -151,13 +128,13 @@ def ingest(db, text, stamp, message_id, eligible=True):
             seq = g["number"]
         db.execute("INSERT INTO games VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                    (seq, g["number"], uid, stamp, g["player"], g["banker"], g["suits"],
-                    g["legacy"], g["low"], g["original"] != g["full"], missing,
-                    eligible, g["original"], g["full"]))
+                    None, g["low"], 0, missing,
+                    eligible, g["original"], None))
         settle(db, seq, g)
-        if eligible and (g["original"] or g["full"]):
+        if eligible and g["original"]:
             history = dict(db.execute("SELECT seq,suits FROM games WHERE seq>? ORDER BY seq",
                                       (seq-600,)))
-            picks, windows = predict(history, g["original"], g["full"],
+            picks, windows = predict(history, g["original"],
                                      recent_accuracy(db), seq)
             db.executemany("INSERT INTO signals(source,method,suit,due) VALUES(?,?,?,?)",
                            [(seq, m, s, seq+OFFSET) for m,s in picks.items()])
