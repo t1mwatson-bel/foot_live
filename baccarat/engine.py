@@ -10,7 +10,8 @@ from config import GAME_CYCLE, MOSCOW_TZ, WIN_COEF, DOGON_MULT, DOGON_GAMES
 from .models import OFFSET, NAMES, predict, six_picks, SIX_HANDS
 
 DB = Path(__file__).resolve().parent.parent / "baccarat_lab.sqlite3"
-STAKES = tuple(round(5000 * DOGON_MULT**k) for k in range(DOGON_GAMES+1))
+from . import progression
+from .progression import STAKES
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS games(
  seq INTEGER PRIMARY KEY, number INTEGER, uid TEXT UNIQUE, stamp INTEGER,
@@ -35,7 +36,7 @@ CREATE TABLE IF NOT EXISTS audit(reason TEXT PRIMARY KEY, total INTEGER);
 def initialize(path=DB):
     with closing(sqlite3.connect(path)) as db:
         db.execute("PRAGMA journal_mode=WAL")
-        db.executescript(SCHEMA)
+        db.executescript(SCHEMA + progression.SCHEMA)
         hunter.initialize(db)
 
 
@@ -77,15 +78,22 @@ def recent_accuracy(db):
 def settle(db, seq, game):
     db.execute("UPDATE signals SET state='gap' WHERE state='open' AND due<?", (seq,))
     rows = db.execute("""SELECT source,method,suit,step FROM signals
-                       WHERE state='open' AND due=?""", (seq,)).fetchall()
-    for source, method, suit, step in rows:
+                       WHERE state='open' AND due=? ORDER BY step DESC""", (seq,)).fetchall()
+    # Allocate all simultaneous bets before observing any of their outcomes.
+    plans, reserved = [], {}
+    for src, method, suit, step in rows:
+        prior = reserved.get(method, 0)
+        stake = progression.plan(db, method, src, step, prior)
+        reserved[method] = prior + stake
+        plans.append((src, method, suit, step, stake))
+    for source, method, suit, step, stake in plans:
         hit = suit in game["suits"]
-        stake = STAKES[step]
         pnl = round(stake * (WIN_COEF-1)) if hit else -stake
         db.execute("INSERT INTO bets VALUES(?,?,?,?,?,?,?,?)",
                    (seq, source, method, step, stake, pnl, hit,
-                    0))
+                    int(not stake)))
         state = "win" if hit else "loss" if step == DOGON_GAMES else "open"
+        progression.finish(db, method, state, stake)
         db.execute("""UPDATE signals SET state=?,step=?,due=?
                       WHERE source=? AND method=?""",
                    (state, step + (state == "open"), seq+1, source, method))

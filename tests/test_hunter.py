@@ -46,7 +46,7 @@ class HunterTests(unittest.TestCase):
         initialize(self.path)
         self.send(131,eligible=False)
         self.assertEqual(self.send(131),"duplicate")
-        self.assertEqual(hunter.report(self.db)["bank"],20035.75)
+        self.assertEqual(hunter.report(self.db)["bank"],20020)
 
     def test_no_parallel_series_and_gap(self):
         with patch.object(hunter,"choose",return_value=(2,"selected")):
@@ -82,6 +82,6 @@ class HunterTests(unittest.TestCase):
                 self.send(i,"7♠9♦",False)
             self.send(18,eligible=False)
         h = hunter.report(self.db)
-        self.assertEqual(h["bank"],19233.17)
+        self.assertEqual(h["bank"],19625)
         self.assertEqual(h["stats"]["♣"][50]["avg"],17)
         self.assertEqual(h["states"]["loss"],1)

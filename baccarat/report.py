@@ -5,7 +5,7 @@ from collections import deque
 
 from config import START_BALANCE, WIN_COEF, GAME_CYCLE
 from .engine import DB, STAKES, moscow
-from . import hunter
+from . import hunter, progression
 from .models import NAMES, OFFSET
 
 
@@ -60,6 +60,8 @@ def snapshot(path=DB, selected="Original"):
                 if name == selected:
                     curve.append(balance/100)
             won = sum(row["wins"])
+            _, carry, stopped = progression.status(db,name)
+            row.update(stopped=stopped, nextStake=0 if stopped else (carry or STAKES[0])/100)
             row.update(d0=percent(row["wins"][0],row["n"]),
                        series=percent(won,won+row["loss"]),
                        roi=percent(row["profit"], row["stake"]),
@@ -73,9 +75,9 @@ def snapshot(path=DB, selected="Original"):
             JOIN games ON games.seq=source WHERE method=? AND state!='open'
             ORDER BY source DESC LIMIT 30
         """, (selected,)):
-            bets = [dict(step=k, cards=cards, profit=p/100, hit=hit)
-                    for k,cards,p,hit in db.execute("""
-                SELECT step,player,profit,hit FROM bets JOIN games USING(seq)
+            bets = [dict(step=k, cards=cards, stake=amount/100, profit=p/100, hit=hit)
+                    for k,cards,p,hit,amount in db.execute("""
+                SELECT step,player,profit,hit,stake FROM bets JOIN games USING(seq)
                 WHERE source=? AND method=? ORDER BY step""", (source,selected))]
             recent.append(dict(number=number, stamp=moscow(stamp), hand=hand, suit=suit,
                                target=(number-1+OFFSET)%GAME_CYCLE+1, state=state,
@@ -92,7 +94,10 @@ def snapshot(path=DB, selected="Original"):
         hand = db.execute("SELECT number,player,banker FROM games ORDER BY seq DESC LIMIT 1").fetchone()
         active = dict(db.execute("""SELECT step,count(*) FROM signals
                                  WHERE state='open' AND method=? GROUP BY step""",(selected,)))
-        return dict(hunter=hunter.report(db),hand=hand,cycle=GAME_CYCLE,active=[active.get(k,0) for k in range(len(STAKES))],
+        amounts = [[] for _ in STAKES]
+        for src,k in db.execute("SELECT source,step FROM signals WHERE method=? AND state='open'",(selected,)):
+            amounts[k].append(progression.next_amount(db,selected,src,k)/100)
+        return dict(amounts=amounts,hunter=hunter.report(db),hand=hand,cycle=GAME_CYCLE,active=[active.get(k,0) for k in range(len(STAKES))],
                     total=total,low=int(low),changed=int(changed),missing=int(missing),
                     last=moscow(last[0]) if last else None, audit=dict(db.execute("SELECT * FROM audit")),
                     rows=list(rows.values()), recent=recent, groups=groups,

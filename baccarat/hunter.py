@@ -7,7 +7,7 @@ from statistics import median, mean
 
 SUITS = "♣♦♥♠"
 WINDOWS = (50, 100, 300, 500)
-STAKES = (2500, 6750, 18225, 49208)
+from . import progression
 START = 2000000
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS hunt(
@@ -82,7 +82,7 @@ def observe(db, seq, hand, suits, suit, last, archive=False):
             offset,reason = None,"busy"
         if offset:
             balance = START + db.execute("SELECT coalesce(sum(net),0) FROM hunt_cash").fetchone()[0]
-            if balance < sum(STAKES):
+            if balance < progression.next_amount(db,"ML Hunter",seq,0):
                 offset,reason = None,"funds"
     db.execute("""INSERT INTO hunt(src,suit,mirror,features,offset,reason,due,state)
                   VALUES(?,?,?,?,?,?,?,?)""",(seq,suit,opposite_suit(suit)[0],features,offset,reason,
@@ -95,11 +95,12 @@ def update(db, seq, g, eligible):
     due = db.execute("""SELECT src,suit,step FROM hunt WHERE state='open'
                         AND due=? ORDER BY src""",(seq,)).fetchall()
     for src,suit,step in due:
-        amount = STAKES[step]
+        amount = progression.plan(db,"ML Hunter",src,step)
         hit = suit in g["suits"]
         net = (amount*9+5)//10 if hit else -amount
         db.execute("INSERT INTO hunt_cash VALUES(?,?,?,?,?)",(seq,src,step,amount,net))
         state = "win" if hit else "loss" if step==3 else "open"
+        progression.finish(db,"ML Hunter",state,amount)
         db.execute("UPDATE hunt SET state=?,due=?,step=? WHERE src=?",
                    (state,seq+1,step+(state=="open"),src))
     observe(db,seq,g["player"],g["suits"],g["original"] if eligible else None,last)
@@ -129,11 +130,11 @@ def report(db):
     wins = dict(db.execute("SELECT step,count(*) FROM hunt WHERE state='win' GROUP BY step"))
     recent = db.execute("""SELECT number,suit,offset,state,step FROM hunt JOIN games ON src=seq
                            WHERE state IN ('win','loss','gap') ORDER BY src DESC LIMIT 10""").fetchall()
-    active = db.execute("""SELECT number,suit,offset,step,due FROM hunt JOIN games ON src=seq
+    active = db.execute("""SELECT number,suit,offset,step,due,src FROM hunt JOIN games ON src=seq
                            WHERE state='open'""").fetchone()
     if active:
-        number,suit,offset,step,due = active
+        number,suit,offset,step,due,src = active
         active = dict(number=number,suit=suit,offset=offset,step=step,
-                      target=(number+offset+step-1)%GAME_CYCLE+1,stake=STAKES[step]/100)
-    return dict(active=active,stats=stats, bank=(START+net)/100, roi=round(100*net/turnover,2) if turnover else None,
+                      target=(number+offset+step-1)%GAME_CYCLE+1,stake=progression.next_amount(db,"ML Hunter",src,step)/100)
+    return dict(stopped=progression.status(db,"ML Hunter")[2],active=active,stats=stats, bank=(START+net)/100, roi=round(100*net/turnover,2) if turnover else None,
                 counts=counts,states=states,wins=[wins.get(i,0) for i in range(4)],recent=recent)

@@ -4,6 +4,7 @@ from collections import defaultdict
 
 from config import GAME_CYCLE
 from .models import NAMES
+from . import progression
 
 ACTIVE = set(NAMES) - {"Original", "Full Parser", "Random Control"}
 SCHEMA = """
@@ -11,7 +12,7 @@ CREATE TABLE IF NOT EXISTS publications(
  target INTEGER, suit TEXT, title TEXT, message INTEGER, shown INTEGER,
  done INTEGER DEFAULT 0, PRIMARY KEY(target,suit));
 CREATE INDEX IF NOT EXISTS unfinished_posts ON publications(done) WHERE done=0;
-"""
+""" + progression.SCHEMA
 
 
 def number(seq):
@@ -35,6 +36,12 @@ def choices(db, target):
         else:
             continue
         if total and wins*100 > 97*total:
+            amount = progression.next_amount(db, method, None, 0)
+            reserved = sum(progression.next_amount(db, method, src, step)
+                           for src, step in db.execute("""SELECT source,step FROM signals
+                           WHERE method=? AND due=? AND step>0 AND state='open'""",(method,target)))
+            if not amount or amount + reserved > progression.available(db, method):
+                continue
             groups[suit].append(f"{method} · {wins}/{total} ({100*wins/total:.2f}%)")
     return groups
 

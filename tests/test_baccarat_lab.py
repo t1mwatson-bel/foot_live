@@ -1,3 +1,4 @@
+from unittest.mock import patch
 import json
 from pathlib import Path
 import sqlite3
@@ -42,28 +43,28 @@ class LabTests(unittest.TestCase):
         self.send(1)
         self.assertIsNone(self.original()["d0"])
         self.send(16,"8♦9♣",False)
-        self.assertEqual(self.original()["profit"], -50)
+        self.assertEqual(self.original()["profit"], -25)
         self.send(17,"2♠3♣",False)
         r = self.original()
-        self.assertEqual((r["profit"],r["missed"],r["dd"]), (31,0,50))
+        self.assertEqual((r["profit"],r["missed"],r["dd"]), (20,0,25))
         self.assertEqual((r["d0"],r["series"],r["flat"]), (0,100,-100))
         self.assertEqual(r["wins"], [0,1,0,0])
-        self.assertEqual(r["roi"],16.76)
+        self.assertEqual(r["roi"],26.67)
 
     def test_all_four_losses(self):
         self.send(1)
         for n in range(16,20):
             self.send(n, "A♥K♣", False)
         r = self.original()
-        self.assertEqual((r["loss"],r["profit"],r["roi"]), (1,-1533.65,-100))
-        self.assertEqual(r["bank"],18466.35)
+        self.assertEqual((r["loss"],r["profit"],r["roi"]), (1,-375,-100))
+        self.assertEqual(r["bank"],19625)
 
     def test_gap_preserves_cost_without_fake_loss(self):
         self.send(1)
         self.send(16, "7♥8♦", False)
         self.send(18,eligible=False)
         r = self.original()
-        self.assertEqual((r["gap"],r["loss"],r["profit"]), (1,0,-50))
+        self.assertEqual((r["gap"],r["loss"],r["profit"]), (1,0,-25))
         self.assertIsNone(r["series"])
         self.assertEqual(self.send(17),"late")
 
@@ -103,7 +104,7 @@ class LabTests(unittest.TestCase):
         self.send(17,eligible=False)
         self.assertEqual(self.db.execute(query).fetchall(),picks)
         self.assertEqual(self.original()["wins"],[1,1,0,0])
-        self.assertEqual(self.original()["profit"],61)
+        self.assertEqual(self.original()["profit"],42.5)
 
     def test_offline_replay_is_separate(self):
         lines = [json.dumps(dict(text=post(i),date=i*60,eligible=i==1,message_id=i))
@@ -166,3 +167,34 @@ class LabTests(unittest.TestCase):
         self.send(32,"A♦K♥")
         self.send(33,"6♠K♥")
         self.assertIn("SIX PLAYER",str(choices(self.db,48)))
+
+    def test_double_restart_stop(self):
+        for start in (1,21,41):
+            self.send(start)
+            for i in range(start+15,start+19):
+                self.send(i,"A♥K♣",False)
+            initialize(self.path)
+        amounts = [v/100 for v, in self.db.execute(
+            "SELECT stake FROM bets WHERE method='Original' ORDER BY seq")]
+        self.assertEqual(amounts,[25,50,100,200,400,800,1600,3200,0,0,0,0])
+        self.assertEqual(self.original()["stopped"],"losses")
+        self.assertEqual(self.original()["bank"],13625)
+
+    def test_double_reset_after_hit(self):
+        self.send(1)
+        for i in range(16,20):
+            self.send(i,"A♥K♣",False)
+        self.send(21)
+        self.send(36,"A♠K♣",False)
+        self.assertEqual(self.original()["profit"],-15)
+        self.assertEqual(self.original()["nextStake"],25)
+
+    def test_shared_funds(self):
+        from baccarat import progression
+        with patch.object(progression,"START_BALANCE",90):
+            self.send(1)
+            self.send(2)
+            self.send(16,"A♥K♣",False)
+            self.send(17,"A♥K♣",False)
+            self.assertEqual(self.original()["profit"],-75)
+            self.assertEqual(self.original()["stopped"],"funds")

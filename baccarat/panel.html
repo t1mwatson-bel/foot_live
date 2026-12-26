@@ -171,7 +171,7 @@ footer a{color:var(--gold);text-decoration:none}
 </section>
 <section class="box" id="hunter">
 <div class="flex"><h2>ML Hunter</h2><span class="tag gold">Одна масть · Виртуально</span></div>
-<p class="explain">Отдельный банк · 25 ед. на Д0 · коэффициент 1,9 · до Д3</p>
+<p class="explain">Отдельный банк · старт 25 ед. ×2 · коэффициент 1,9 · до Д3</p>
 <div id="huntLive" class="row" aria-live="polite"></div>
 <div class="triplet" id="huntBank"></div>
 <p id="huntCount" class="row"></p>
@@ -230,7 +230,7 @@ let hunterData;
 function drawHunter(){
  const h=hunterData;if(!h)return;
  const a=h.active,c=h.counts,s=el('huntSuit').value,r=h.stats[s][el('huntWindow').value];
- el('huntLive').innerHTML=a?'<em>№ '+a.number+' → № '+a.target+' &nbsp; '+a.suit+' · Д'+a.step+' · '+fmt(a.stake)+' ед.</em>':'Наблюдение · открытых серий нет';
+ el('huntLive').innerHTML=h.stopped?'Стоп · только статистика':a?'<em>№ '+a.number+' → № '+a.target+' &nbsp; '+a.suit+' · Д'+a.step+' · '+fmt(a.stake)+' ед.</em>':'Наблюдение · открытых серий нет';
  el('huntBank').innerHTML=stat('Баланс',fmt(h.bank))+stat('ROI',pct(h.roi))+stat('Прогнозов',c.selected||0);
  el('huntCount').textContent='Победы Д0–Д3 · '+h.wins.join(' / ')+' · Минусы '+(h.states.loss||0)+' · Пробелы '+(h.states.gap||0)+' · Пропуски при обучении '+(c.warmup||0)+' · Слабый сигнал '+(c.weak||0)+' · Занято '+(c.busy||0)+' · Нет резерва '+(c.funds||0);
  el('huntSample').textContent=s+' · Полных наблюдений '+r.n+' · Первое появление зафиксировано в '+r.observed+'. Ожидание в играх по известным исходам.';
@@ -245,7 +245,7 @@ function draw(d,model){
  el('round').textContent=d.hand?'№ '+fmt(d.hand[0]):'Ожидание';
  el('observed').textContent=d.last?d.last+' МСК':'Ждём первую игру';
  el('hands').innerHTML=hand('Игрок',d.hand?.[1])+hand('Банкир',d.hand?.[2]);
- el('steps').innerHTML=d.active.map((n,k)=>'<div><section style="margin:0"><small>Д'+k+' · серий</small><strong>'+n+'</strong></section><span>'+fmt(d.stakes[k])+' ед.</span></div>').join('');
+ el('steps').innerHTML=d.active.map((n,k)=>'<div><section style="margin:0"><small>Д'+k+' · серий</small><strong>'+n+'</strong></section><span>'+(d.amounts[k].length?d.amounts[k].map(fmt).join(' / ')+' ед.':'—')+'</span></div>').join('');
 
  const r=d.rows.find(x=>x.name===model);
  if(el('choose').length===1)el('choose').replaceChildren(...d.rows.map(x=>new Option(x.name,x.name)));
@@ -269,9 +269,9 @@ function draw(d,model){
  (r.bank<0?'Расчётный баланс ниже нуля. ':'');
  el('groups').innerHTML=d.groups.map(g=>'<p class="row">'+(g.ten?'Первая карта 10':'Другие первые карты')+' · Д0 '+pct(g.d0)+' из '+g.n+' попыток · полных минусов '+g.loss+' из '+g.closed+' серий</p>').join('');
  el('results').innerHTML=d.rows.map(x=>'<tr class="'+(x.name===model?'now':'')+'"><td><button>'+x.name+'</button></td><td>'+x.n+'</td><td>'+pct(x.d0)+'</td><td>'+pct(x.series)+'</td><td>'+pct(x.flat)+'</td><td>'+pct(x.roi)+'</td><td>'+tone(x.profit)+'</td><td>'+fmt(x.dd)+'</td></tr>').join('');
- el('terms').textContent='Фиксированная ставка по шагам '+d.stakes.map(fmt).join(' → ')+' ед. Коэффициент '+fmt(d.coef)+'. Общий ROI равен сумме результатов всех рассчитанных шагов, делённой на оборот. Частичные расходы открытых и прерванных серий включены. Виртуальный расчёт продолжается даже при отрицательном балансе.';
+ el('terms').textContent=(r.stopped?'Стоп · '+(r.stopped==='losses'?'два минуса подряд':'не хватает средств')+'. Только статистика. ':'Следующий Д0 · '+fmt(r.nextStake)+' ед. ')+ 'Ставка ×2 до попадания, коэффициент 1,9. После полного минуса сумма переносится на следующий Д0. История до обновления сохранена по прежним условиям. Флэт рассчитан при 1,9.';
  const open=new Set([...document.querySelectorAll('#log details[open]')].map(e=>e.dataset.key));
- el('log').innerHTML=d.recent.map(x=>'<details data-key="'+x.stamp+'" '+(open.has(x.stamp)?'open':'')+'><summary>'+x.stamp+' · <strong>#'+x.number+' → #'+x.target+' '+x.suit+'</strong> · '+(x.state==='gap'?'Пропуск':x.state==='loss'?'Минус':'Д'+x.step)+' · '+tone(x.pnl)+'</summary><p>Триггер '+x.hand+'</p>'+x.bets.map(b=>'<p>Д'+b.step+' · '+b.cards+' · '+tone(b.profit)+'</p>').join('')+'</details>').join('')||'<p>Закрытых серий пока нет.</p>';
+ el('log').innerHTML=d.recent.map(x=>'<details data-key="'+x.stamp+'" '+(open.has(x.stamp)?'open':'')+'><summary>'+x.stamp+' · <strong>#'+x.number+' → #'+x.target+' '+x.suit+'</strong> · '+(x.state==='gap'?'Пропуск':x.state==='loss'?'Минус':'Д'+x.step)+' · '+tone(x.pnl)+'</summary><p>Триггер '+x.hand+'</p>'+x.bets.map(b=>'<p>Д'+b.step+' · '+b.cards+' · ставка '+fmt(b.stake)+' · '+tone(b.profit)+'</p>').join('')+'</details>').join('')||'<p>Закрытых серий пока нет.</p>';
  el('checks').innerHTML='<div class="triplet">'+stat('С картами 2–5',d.low)+stat('Всего принято',d.total)+stat('Пробелы в нумерации',d.missing)+'</div><p>Не разобрано '+(d.audit.invalid||0)+' · Дубли '+(d.audit.duplicate||0)+' · Опоздали '+(d.audit.late||0)+'</p>';
 }
 async function refresh(){
