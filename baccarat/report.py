@@ -67,7 +67,9 @@ def snapshot(path=DB, selected="Original"):
                        bank=balance/100, dd=drawdown/100)
         recent = []
         for source, number, stamp, hand, suit, state, step in db.execute("""
-            SELECT source,number,stamp,player,suit,state,step FROM signals
+            SELECT source,number,stamp,
+                   CASE WHEN method='SIX DEALER' THEN banker ELSE player END,
+                   suit,state,step FROM signals
             JOIN games ON games.seq=source WHERE method=? AND state!='open'
             ORDER BY source DESC LIMIT 30
         """, (selected,)):
@@ -80,7 +82,7 @@ def snapshot(path=DB, selected="Original"):
                                step=step, bets=bets, pnl=round(sum(b["profit"] for b in bets),2)))
         groups = []
         for ten, n, win, loss, closed in db.execute("""
-            SELECT player LIKE '10%', count(*), sum(b.hit),sum(s.state='loss'),
+            SELECT (CASE WHEN s.method='SIX DEALER' THEN banker ELSE player END) LIKE '10%', count(*), sum(b.hit),sum(s.state='loss'),
                    sum(s.state IN ('win','loss'))
             FROM signals s JOIN games g ON g.seq=s.source
             JOIN bets b ON s.source=b.source AND s.method=b.method AND b.step=0

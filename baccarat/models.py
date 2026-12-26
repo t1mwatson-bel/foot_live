@@ -21,6 +21,21 @@ NAMES = {
     "Random Control": "Равномерный случайный выбор на тех же триггерах",
 }
 
+SIX_HANDS = {"SIX PLAYER": "player", "SIX DEALER": "banker"}
+NAMES.update({
+    "SIX PLAYER": "Одна шестёрка у игрока. Зеркальная масть у игрока через 15 игр.",
+    "SIX DEALER": "Одна шестёрка у банкира. Зеркальная масть у игрока через 15 игр.",
+})
+SIX_MIRROR = dict(zip("♠♦♣♥", "♦♠♥♣"))
+
+
+def six_picks(game):
+    # Normalized hands contain concatenated rank/suit pairs, including 10.
+    for method, key in SIX_HANDS.items():
+        hand = game[key]
+        if hand.count("6") == 1:
+            yield method, SIX_MIRROR[hand[hand.index("6")+1]]
+
 
 def features(hand):
     return [1, len(hand) / 3] + [

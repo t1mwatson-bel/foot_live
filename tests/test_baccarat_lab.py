@@ -89,7 +89,7 @@ class LabTests(unittest.TestCase):
         history = {i:"♠♣" for i in range(100)}
         a = predict(history, "♣",{},99)
         self.assertEqual(a,predict(history, "♣",{},99))
-        self.assertEqual(set(a[0]),set(NAMES)-{"Full Parser"})
+        self.assertEqual(set(a[0]),set(NAMES)-{"Full Parser","SIX PLAYER","SIX DEALER"})
         self.assertEqual(a[0]["Machine Learning"] in "♠♣",True)
         self.assertEqual(a[0]["Mirror"],"♥")
         self.assertNotIn("Machine Learning",predict({1:"♣♦"},"♦",{},1)[0])
@@ -130,3 +130,39 @@ class LabTests(unittest.TestCase):
             self.assertEqual(data["recent"],[])
             self.assertEqual(data["total"],1)
             self.assertNotIn("suit",data["rows"][0])
+
+    def test_six_independent_hands(self):
+        from baccarat.models import six_picks
+        for suit, expected in zip("♠♦♣♥", "♦♠♥♣"):
+            for hand in ("6"+suit+"10♣", "10♥6"+suit, "A♦K♣6"+suit):
+                self.assertEqual(dict(six_picks(dict(player=hand, banker="6♠6♠"))),
+                                 {"SIX PLAYER":expected})
+        self.assertEqual(dict(six_picks(dict(player="6♦6♣6♥", banker="6♦K♣"))),
+                         {"SIX DEALER":"♠"})
+
+    def test_six_r_and_dealer(self):
+        text = "#N1214 0 (6♠️4♣️) - ✅8 (9♥️9♥️) #П2 #T8 #R (ID: 782732610)"
+        self.assertEqual(ingest(self.db,text,1214*60,1214),"ok")
+        self.send(1229,"A♥2♣",False)
+        self.send(1230,"K♦K♦9♠",False)
+        self.assertEqual(snapshot(self.path,"SIX PLAYER")["recent"][0]["step"],1)
+        ingest(self.db,post(1426,"6♠6♦","K♥6♣"),1426*60,1426)
+        initialize(self.path)
+        self.send(1441,"A♣2♣",False)
+        self.send(1442,"A♥2♣",False)
+        item = snapshot(self.path,"SIX DEALER")["recent"][0]
+        self.assertEqual((item["hand"],item["target"],item["step"],item["state"]),
+                         ("K♥6♣",1,1,"win"))
+        self.assertEqual(len(snapshot(self.path,"SIX PLAYER")["recent"]),1)
+
+    def test_six_publish_and_reopen(self):
+        from baccarat.publication import choices
+        self.send(1)
+        self.send(16,"6♠6♣")
+        before = self.original()
+        initialize(self.path)
+        self.assertEqual(before,self.original())
+        self.send(17,"6♠K♥")
+        self.send(32,"A♦K♥")
+        self.send(33,"6♠K♥")
+        self.assertIn("SIX PLAYER",str(choices(self.db,48)))

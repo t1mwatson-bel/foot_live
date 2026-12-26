@@ -7,7 +7,7 @@ from pathlib import Path
 import parsers
 from . import hunter
 from config import GAME_CYCLE, MOSCOW_TZ, WIN_COEF, DOGON_MULT, DOGON_GAMES
-from .models import OFFSET, NAMES, predict
+from .models import OFFSET, NAMES, predict, six_picks, SIX_HANDS
 
 DB = Path(__file__).resolve().parent.parent / "baccarat_lab.sqlite3"
 STAKES = tuple(round(5000 * DOGON_MULT**k) for k in range(DOGON_GAMES+1))
@@ -59,6 +59,8 @@ def parse(text):
 def recent_accuracy(db):
     past = {}
     for name in NAMES:
+        if name in SIX_HANDS:
+            continue
         past[name] = db.execute("""
             SELECT coalesce(sum(hit),0), count(*) FROM (SELECT hit FROM bets
             WHERE method=? AND step=0 ORDER BY seq DESC LIMIT 100)
@@ -134,6 +136,9 @@ def ingest(db, text, stamp, message_id, eligible=True):
                     eligible, g["original"], None))
         settle(db, seq, g)
         hunter.update(db, seq, g, eligible)
+        if eligible:
+            db.executemany("INSERT INTO signals(source,method,suit,due) VALUES(?,?,?,?)",
+                           [(seq, m, suit, seq+OFFSET) for m, suit in six_picks(g)])
         if eligible and g["original"]:
             history = dict(db.execute("SELECT seq,suits FROM games WHERE seq>? ORDER BY seq",
                                       (seq-600,)))
