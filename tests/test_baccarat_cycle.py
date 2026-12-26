@@ -87,7 +87,7 @@ class BotCycleTests(unittest.TestCase):
                     if hour == 3:
                         self.bot.cleanup_nightly()
                     self.bot.finalize_pending_games()
-                self.assertEqual(len(self.bot.predictions),2*i)
+                self.assertEqual(len(self.bot.predictions),0)
                 self.assertEqual(submit.call_count,i)
                 self.assertTrue(submit.call_args.kwargs["eligible"])
 
@@ -101,7 +101,8 @@ class BotCycleTests(unittest.TestCase):
             self.bot,"create_prediction",side_effect=lambda g: order.append(g["game_number"])
         ), patch.object(self.bot,"try_send_prediction",side_effect=lambda n: order.append(-n)):
             self.bot.process_telegram_updates(0)
-            self.assertEqual(order,[-4,-5,5,-6,6])
+            self.assertEqual(order,[])
+            self.tg.telegram_send.assert_not_called()
             self.assertEqual(submit.call_count,2)
             self.assertEqual(submit.call_args_list[0].args[0],texts[2])
             self.assertFalse(self.bot.pending_games)

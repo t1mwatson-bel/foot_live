@@ -1,0 +1,85 @@
+"""Publish stored decisions only, after the previous round settles."""
+import time
+from collections import defaultdict
+
+from config import GAME_CYCLE
+from .models import NAMES
+
+ACTIVE = set(NAMES) - {"Original", "Full Parser", "Random Control"}
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS publications(
+ target INTEGER, suit TEXT, title TEXT, message INTEGER, shown INTEGER,
+ done INTEGER DEFAULT 0, PRIMARY KEY(target,suit));
+CREATE INDEX IF NOT EXISTS unfinished_posts ON publications(done) WHERE done=0;
+"""
+
+
+def number(seq):
+    return (seq-1) % GAME_CYCLE + 1
+
+
+def choices(db, target):
+    groups = defaultdict(list)
+    candidates = db.execute("""
+        SELECT method,suit FROM signals WHERE state='open' AND step=0 AND due=?
+        UNION ALL SELECT 'ML Hunter',suit FROM hunt
+        WHERE state='open' AND step=0 AND due=? ORDER BY 1
+    """, (target, target))
+    for method, suit in candidates:
+        if method == "ML Hunter":
+            wins, total = db.execute("""SELECT sum(state='win'),count(*) FROM hunt
+                WHERE state IN ('win','loss')""").fetchone()
+        elif method in ACTIVE:
+            wins, total = db.execute("""SELECT sum(state='win'),count(*) FROM signals
+                WHERE method=? AND state IN ('win','loss')""", (method,)).fetchone()
+        else:
+            continue
+        if total and wins*100 > 97*total:
+            groups[suit].append(f"{method} · {wins}/{total} ({100*wins/total:.2f}%)")
+    return groups
+
+
+def publish(db, api, now=None):
+    seq, stamp = db.execute("SELECT seq,stamp FROM games ORDER BY seq DESC LIMIT 1").fetchone()
+    target = seq+1
+    for suit, names in choices(db, target).items():
+        # Never replay old Telegram updates as live tips.
+        if not 0 <= (time.time() if now is None else now)-stamp < 60:
+            break
+        title = (f"🎯 <b>Баккара · #N{number(target)}</b>\n"
+                 f"Масть игрока <b>{suit}️</b>\nСерии Д0–Д3 за всю историю\n"
+                 + "\n".join(names))
+        with db:
+            claimed = db.execute("""INSERT OR IGNORE INTO publications
+                (target,suit,title,shown) VALUES(?,?,?,0)""",(target,suit,title)).rowcount
+        if claimed:
+            mid = api.telegram_send(title + f"\n⏳ Д0 · #N{number(target)}")
+            with db:
+                db.execute("UPDATE publications SET message=?,done=? WHERE target=? AND suit=?",
+                           (mid, int(not mid), target, suit))
+
+    # Same suit and target always have the same outcome, including Hunter.
+    for start,suit,title,mid,shown in db.execute("""SELECT target,suit,title,message,shown
+            FROM publications WHERE done=0 AND message IS NOT NULL AND target<=?""",(seq,)).fetchall():
+        hands = dict(db.execute("SELECT seq,suits FROM games WHERE seq BETWEEN ? AND ?",
+                                (start,start+3)))
+        done = True
+        for step in range(4):
+            n = start+step
+            label = f"Д{step} · #N{number(n)}"
+            if n > seq:
+                done = False
+                status = "⏳ " + label
+                break
+            if n not in hands:
+                status = "⚠️ Нет результата · " + label
+                break
+            if suit in hands[n]:
+                status = "✅ " + label
+                break
+        else:
+            status = "❌ " + label
+        if (done or step != shown) and api.telegram_edit(mid, title+"\n"+status):
+            with db:
+                db.execute("UPDATE publications SET shown=?,done=? WHERE target=? AND suit=?",
+                           (step,done,start,suit))

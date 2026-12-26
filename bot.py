@@ -639,7 +639,6 @@ def finalize_pending_games():
         games_cache[game_number] = game
         parsers.log_game(game)
 
-        create_prediction(game)
 
 
 # =====================================================================
@@ -681,7 +680,6 @@ def process_telegram_updates(offset):
             finalize_pending_games()
             check_predictions()
 
-        try_send_prediction(game_number)
         game = parsers.parse_game_message(text)
         if game_number in games_cache:
             if game:
@@ -745,7 +743,7 @@ def main():
     print("==================================================", flush=True)
     print("📡 Игры: CHANNEL_STATS", flush=True)
     print("⚡ Финализация сразу по ✅ или 🔰", flush=True)
-    print("🧠 Алгоритм: Cyber Baccarat (+15 игр)", flush=True)
+    print("🧠 Telegram · выше 97% закрытых серий Д0–Д3", flush=True)
     print("⭕ Запрет триггера: #O / #X / #R", flush=True)
     print("🎰 Фильтр: у игрока и банкира по 2–3 карты", flush=True)
     print("🌐 Работа 24/7 без ночной паузы", flush=True)
@@ -761,6 +759,14 @@ def main():
     print("==================================================", flush=True)
 
     load_predictions()
+    # Finish published legacy pairs only. Retire queued, unpublished tips.
+    retired = False
+    for item in predictions:
+        if item.get("status") == "pending" and not item.get("message_id"):
+            item.update(status="expired", close_reason="publication_migration")
+            retired = True
+    if retired:
+        save_predictions()
 
     telegram_offset = telegram_api.load_offset()
 

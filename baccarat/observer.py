@@ -6,6 +6,8 @@ import threading
 from contextlib import closing
 from queue import Queue, Full
 
+from . import publication
+import telegram_api
 from .engine import initialize, ingest, DB
 
 _q = Queue(maxsize=256)
@@ -18,6 +20,8 @@ def start():
         return
     try:
         initialize()
+        with closing(sqlite3.connect(DB)) as db:
+            db.executescript(publication.SCHEMA)
         threading.Thread(target=_worker, daemon=True, name="baccarat-lab").start()
         _running = True
     except Exception:
@@ -38,7 +42,8 @@ def _worker():
         item = _q.get()
         try:
             with closing(sqlite3.connect(DB)) as db:
-                ingest(db, *item)
+                if ingest(db, *item) == "ok":
+                    publication.publish(db, telegram_api)
         except Exception:
             logging.exception("Ошибка обработки раздачи в лаборатории")
         finally:
