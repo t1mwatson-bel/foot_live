@@ -11,6 +11,8 @@ import time
 from contextlib import closing
 from pathlib import Path
 
+from . import royal_notify
+
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "baccarat_lab.sqlite3"
 DB = ROOT / "royal_plus5.sqlite3"
@@ -159,6 +161,20 @@ def summarize(output):
                         "hit_rate":round(hits/n,6) if n else None,
                         "control_rate":round(controls/n,6) if n else None}
                 result["cohorts"][cohort][rule]=stats
+        result["publication_gate"] = royal_notify.gate(db)
+        result["telegram_configured"] = bool(royal_notify.settings())
+        result["recent_signals"] = []
+        for origin,due,rank,suit,p,b,cohort in db.execute("""SELECT s.source,s.due,s.rule,s.suit,
+            r.player,r.banker,s.cohort FROM royal_signals s JOIN rounds r ON r.seq=s.source
+            ORDER BY s.source DESC LIMIT 30"""):
+            status,done=royal_notify.state(db,due,suit,latest)
+            attempts=[]
+            for seq,player in db.execute("SELECT seq,player FROM rounds WHERE seq BETWEEN ? AND ? ORDER BY seq",(due,due+3)):
+                attempts.append({"step":seq-due,"number":royal_notify.number(seq),
+                                 "player":player,"hit":suit in player})
+            result["recent_signals"].append({"source":royal_notify.number(origin),
+                "target":royal_notify.number(due),"source_seq":origin,"rule":rank,"suit":suit,
+                "player":p,"banker":b,"cohort":cohort,"status":status,"done":done,"attempts":attempts})
         return result
 
 
@@ -168,6 +184,7 @@ def watch(source=SOURCE, output=DB, interval=15):
             n=sync(source,output)
             if n:
                 logging.info("ROYAL +5: imported %s finalized rounds", n)
+            royal_notify.publish(source,output)
         except Exception:
             logging.exception("ROYAL +5 isolated worker failed; retrying")
         time.sleep(interval)

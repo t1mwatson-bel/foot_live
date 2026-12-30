@@ -48,6 +48,10 @@ def create_app(path=DB):
     royal_cache = {}
     royal_lock = Lock()
 
+    @app.get("/lab/royal/view")
+    def royal_view():
+        return send_from_directory(ROOT / "baccarat", "royal_panel.html")
+
     @app.get("/lab/royal")
     def royal_data():
         try:
