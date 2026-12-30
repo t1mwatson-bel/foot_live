@@ -26,6 +26,12 @@ def start():
         _running = True
     except Exception:
         logging.exception("Лаборатория недоступна")
+    if _running:
+        try:
+            from . import royal
+            royal.start()
+        except Exception:
+            logging.exception("ROYAL +5 не запущен; основная лаборатория работает")
 
 
 def submit(text, info, eligible):
@@ -48,3 +54,4 @@ def _worker():
             logging.exception("Ошибка обработки раздачи в лаборатории")
         finally:
             _q.task_done()
+
