@@ -34,13 +34,10 @@ def gate(db):
 
 
 def settings():
-    chat=os.getenv("ROYAL_TELEGRAM_CHAT_ID","").strip()
-    token=os.getenv("ROYAL_TELEGRAM_BOT_TOKEN") or os.getenv("BOT_TOKEN") or os.getenv("BOT_TOKEN_PROGNOZ")
-    # Require numeric IDs, with a different destination from every existing channel.
-    blocked=[os.getenv(k,"").strip() for k in ("CHAT_ID_21","CHANNEL_PROGNOZ","CHANNEL_STATS")]
-    if not chat or not token or not chat.lstrip("-").isdigit():
-        return None
-    if any(v and (not v.lstrip("-").isdigit() or int(v)==int(chat)) for v in blocked):
+    # Match the existing bot's config.py exactly; no separate variables.
+    chat=(os.getenv("CHAT_ID_21") or os.getenv("CHANNEL_PROGNOZ") or "").strip()
+    token=os.getenv("BOT_TOKEN") or os.getenv("BOT_TOKEN_PROGNOZ")
+    if not chat or not token:
         return None
     return chat,token
 

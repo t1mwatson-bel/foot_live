@@ -82,11 +82,14 @@ class NotifyTest(unittest.TestCase):
         self.publish()
         self.assertEqual(self.calls,[])
 
-    def test_isolated_channel(self):
-        with patch.dict(os.environ,{"ROYAL_TELEGRAM_CHAT_ID":"-1001","BOT_TOKEN":"fake","CHANNEL_PROGNOZ":"-1001"},clear=True):
+    def test_existing_channel(self):
+        with patch.dict(os.environ,{"BOT_TOKEN":"fake","CHAT_ID_21":"-1001",
+             "CHANNEL_PROGNOZ":"-1002","ROYAL_TELEGRAM_CHAT_ID":"-1003"},clear=True):
+            self.assertEqual(notify.settings(),("-1001","fake"))
+        with patch.dict(os.environ,{"BOT_TOKEN_PROGNOZ":"fake","CHANNEL_PROGNOZ":"@test"},clear=True):
+            self.assertEqual(notify.settings(),("@test","fake"))
+        with patch.dict(os.environ,{"BOT_TOKEN":"fake","ROYAL_TELEGRAM_CHAT_ID":"-1003"},clear=True):
             self.assertIsNone(notify.settings())
-        with patch.dict(os.environ,{"ROYAL_TELEGRAM_CHAT_ID":"-1002","BOT_TOKEN":"fake","CHANNEL_PROGNOZ":"-1001"},clear=True):
-            self.assertEqual(notify.settings(),("-1002","fake"))
 
     def test_gap(self):
         self.history(100,97)
