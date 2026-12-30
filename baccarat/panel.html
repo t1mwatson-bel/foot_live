@@ -138,7 +138,7 @@ footer a{color:var(--gold);text-decoration:none}
 <div class="badge">Виртуально</div>
 </div></header>
 <main id="overview">
-<nav><a href="#overview" class="active">Обзор</a><a href="#hunter">ML Hunter</a><a href="#models">Алгоритмы</a><a href="#history">История</a><a href="#quality">Проверка данных</a></nav>
+<nav><a href="#overview" class="active">Обзор</a><a href="#hunter">ML Hunter</a><a href="/lab/royal/view">ROYAL +5</a><a href="#models">Алгоритмы</a><a href="#history">История</a><a href="#quality">Проверка данных</a></nav>
 <section id="felt">
 <div><div class="tag">Последняя раздача</div><div id="round">Ожидание</div>
 <p id="observed"></p><small>1 440 игр в сутки · 1 игра в минуту</small></div>
@@ -146,7 +146,7 @@ footer a{color:var(--gold);text-decoration:none}
 </section>
 <div class="flex head" id="analysis">
 <div><div class="tag">Лаборатория мастей</div><h1 id="name">Original</h1><p id="desc">Загружаем данные…</p></div>
-<select id="choose" aria-label="Выбрать алгоритм"><option>Original</option></select>
+<select id="choose" aria-label="Выбрать алгоритм"><option>Original</option><option>ROYAL +5</option></select>
 </div>
 <p id="alerts" role="status"></p>
 <section class="grid">
@@ -191,7 +191,7 @@ footer a{color:var(--gold);text-decoration:none}
 </section>
 <section class="box" id="models">
 <h2>Сравнение алгоритмов</h2>
-<p class="explain">Выбери строку для разбора. Д0 учитывает каждую первую попытку. В колонке «Серия» учитываются только завершённые серии.</p>
+<p class="explain">Выбери строку для разбора. Д0 учитывает каждую первую попытку. В колонке «Серия» учитываются только завершённые серии. ROYAL +5 — отдельный виртуальный журнал без расчёта банка.</p>
 <div class="scroller"><table>
 <thead><tr><th>Алгоритм</th><th>Попыток Д0</th><th>Д0</th><th>Серия</th><th>ROI без догонов</th><th>ROI общий</th><th>Итог, ед.</th><th>Макс. просадка</th></tr></thead>
 <tbody id="results"></tbody></table></div>
@@ -207,6 +207,7 @@ footer a{color:var(--gold);text-decoration:none}
 <footer><a href="/stats.html">Основная масть</a> &nbsp; · &nbsp; <a href="/additional">Дополнительная масть</a><br>Время по Москве · Обновление каждые 10 секунд · Лаборатория не меняет рабочий банк</footer>
 </main>
 <script>
+const ROYAL="ROYAL +5",ROYAL_URL="/lab/royal/view";
 const el=id=>document.getElementById(id),fmt=n=>n.toLocaleString('ru-RU',{maximumFractionDigits:2}),
  pct=n=>n==null?'—':fmt(n)+'%',signed=n=>n>0?'+'+fmt(n):fmt(n),
  tone=n=>n==null?'—':'<em class="'+(n<0?'down':'')+'">'+signed(n)+'</em>',
@@ -248,7 +249,7 @@ function draw(d,model){
  el('steps').innerHTML=d.active.map((n,k)=>'<div><section style="margin:0"><small>Д'+k+' · серий</small><strong>'+n+'</strong></section><span>'+(d.amounts[k].length?d.amounts[k].map(fmt).join(' / ')+' ед.':'—')+'</span></div>').join('');
 
  const r=d.rows.find(x=>x.name===model);
- if(el('choose').length===1)el('choose').replaceChildren(...d.rows.map(x=>new Option(x.name,x.name)));
+ if(!el('choose').dataset.loaded){el('choose').replaceChildren(...d.rows.map(x=>new Option(x.name,x.name)),new Option(ROYAL,ROYAL));el('choose').dataset.loaded='1';}
  el('choose').value=model;
  el('name').textContent=model;el('desc').textContent=r.info;
  el('count').textContent=fmt(d.total)+' раздач';
@@ -268,23 +269,39 @@ function draw(d,model){
  (r.flat<0?'Без догонов результат отрицательный. ':'')+
  (r.bank<0?'Расчётный баланс ниже нуля. ':'');
  el('groups').innerHTML=d.groups.map(g=>'<p class="row">'+(g.ten?'Первая карта 10':'Другие первые карты')+' · Д0 '+pct(g.d0)+' из '+g.n+' попыток · полных минусов '+g.loss+' из '+g.closed+' серий</p>').join('');
- el('results').innerHTML=d.rows.map(x=>'<tr class="'+(x.name===model?'now':'')+'"><td><button>'+x.name+'</button></td><td>'+x.n+'</td><td>'+pct(x.d0)+'</td><td>'+pct(x.series)+'</td><td>'+pct(x.flat)+'</td><td>'+pct(x.roi)+'</td><td>'+tone(x.profit)+'</td><td>'+fmt(x.dd)+'</td></tr>').join('');
+ el('results').innerHTML=d.rows.map(x=>'<tr class="'+(x.name===model?'now':'')+'"><td><button>'+x.name+'</button></td><td>'+x.n+'</td><td>'+pct(x.d0)+'</td><td>'+pct(x.series)+'</td><td>'+pct(x.flat)+'</td><td>'+pct(x.roi)+'</td><td>'+tone(x.profit)+'</td><td>'+fmt(x.dd)+'</td></tr>').join('')+'<tr id="royalRow"><td><button>ROYAL +5</button></td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>';
  el('terms').textContent=(r.stopped?'Стоп · '+(r.stopped==='losses'?'два минуса подряд':'не хватает средств')+'. Только статистика. ':'Следующий Д0 · '+fmt(r.nextStake)+' ед. ')+ 'Ставка ×2 до попадания, коэффициент 1,9. После полного минуса сумма переносится на следующий Д0. История до обновления сохранена по прежним условиям. Флэт рассчитан при 1,9.';
  const open=new Set([...document.querySelectorAll('#log details[open]')].map(e=>e.dataset.key));
  el('log').innerHTML=d.recent.map(x=>'<details data-key="'+x.stamp+'" '+(open.has(x.stamp)?'open':'')+'><summary>'+x.stamp+' · <strong>#'+x.number+' → #'+x.target+' '+x.suit+'</strong> · '+(x.state==='gap'?'Пропуск':x.state==='loss'?'Минус':'Д'+x.step)+' · '+tone(x.pnl)+'</summary><p>Триггер '+x.hand+'</p>'+x.bets.map(b=>'<p>Д'+b.step+' · '+b.cards+' · ставка '+fmt(b.stake)+' · '+tone(b.profit)+'</p>').join('')+'</details>').join('')||'<p>Закрытых серий пока нет.</p>';
  el('checks').innerHTML='<div class="triplet">'+stat('С картами 2–5',d.low)+stat('Всего принято',d.total)+stat('Пробелы в нумерации',d.missing)+'</div><p>Не разобрано '+(d.audit.invalid||0)+' · Дубли '+(d.audit.duplicate||0)+' · Опоздали '+(d.audit.late||0)+'</p>';
 }
+async function refreshRoyal(ticket){
+ try{
+ const res=await fetch('/lab/royal',{signal:AbortSignal.timeout?.(10000)});
+ if(!res.ok)return;
+ const d=await res.json();
+ if(ticket!==version||!el('royalRow'))return;
+ const h=d.cohorts.history.ALL.horizons.D0,l=d.cohorts.live.ALL.horizons.D0,n=h.n+l.n;
+ const q=d.publication_gate;
+ const cells=el('royalRow').cells;
+ cells[1].textContent=fmt(n);
+ cells[2].textContent=pct(n?100*(h.hits+l.hits)/n:null);
+ cells[3].textContent=pct(q.percent);
+ cells[3].title=q.hits+'/'+q.n+' полностью проверенных серий Д0–Д3';
+ }catch{} // Independent experiment must not block existing dashboard.
+}
 async function refresh(){
  const ticket=++version,model=el('choose').value;
+ if(model===ROYAL){location.assign(ROYAL_URL);return;}
  try{
  const res=await fetch('/lab/data?model='+encodeURIComponent(model),{signal:AbortSignal.timeout?.(10000)});
  if(!res.ok)throw Error();
  const data=await res.json();
- if(ticket===version){draw(data,model);el('alerts').textContent=''}
+ if(ticket===version){draw(data,model);el('alerts').textContent='';refreshRoyal(ticket)}
  }catch{if(ticket===version)el('alerts').textContent='Данные не обновились. Следующая попытка через 10 секунд.'}
 }
 el('choose').onchange=refresh;
-el('results').onclick=e=>{const tr=e.target.closest('tr');if(!tr)return;el('choose').value=tr.querySelector('button').textContent;refresh();location.hash='overview';el('analysis').scrollIntoView()};
+el('results').onclick=e=>{const tr=e.target.closest('tr');if(!tr)return;const name=tr.querySelector('button')?.textContent;if(name===ROYAL){location.assign(ROYAL_URL);return}if(!name)return;el('choose').value=name;refresh();location.hash='overview';el('analysis').scrollIntoView()};
 function highlight(){document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('active',a.hash===(location.hash||'#overview')))}
 window.onhashchange=highlight;highlight();refresh();setInterval(refresh,10000);
 </script>
