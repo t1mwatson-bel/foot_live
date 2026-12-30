@@ -39,6 +39,9 @@ def initialize(path=DB):
         db.executescript(SCHEMA + progression.SCHEMA)
         hunter.initialize(db)
         six_trial.initialize(db)
+        db.execute("CREATE TABLE IF NOT EXISTS anomaly_start(id INTEGER PRIMARY KEY, boundary INTEGER)")
+        db.execute("INSERT OR IGNORE INTO anomaly_start SELECT 1,coalesce(max(seq),0) FROM games")
+        db.commit()
 
 
 def parse(text):
@@ -143,6 +146,23 @@ def ingest(db, text, stamp, message_id, eligible=True):
                    (seq, g["number"], uid, stamp, g["player"], g["banker"], g["suits"],
                     None, g["low"], 0, missing,
                     eligible, g["original"], None))
+        # Filter new candidate signals after the next completed round.
+        # Existing settled and in-flight series remain untouched.
+        def anomalous(p, b):
+            p, b = p.replace("10", "T"), b.replace("10", "T")
+            def points(h):
+                return sum(1 if c == "A" else int(c) if c in "23456789" else 0
+                           for c in h[::2]) % 10
+            return len(p) == len(b) == 4 or points(p) == points(b)
+
+        previous = db.execute("SELECT player,banker FROM games WHERE seq=?", (seq-2,)).fetchone()
+        trigger = db.execute("SELECT player,banker FROM games WHERE seq=?", (seq-1,)).fetchone()
+        boundary = db.execute("SELECT boundary FROM anomaly_start WHERE id=1").fetchone()[0]
+        if seq-1 > boundary and trigger:
+            neighbors_ok = previous is not None and not anomalous(*previous) and not anomalous(g["player"], g["banker"])
+            for method in ("Mirror", "First Card", "Frequency", "SIX PLAYER", "SIX DEALER"):
+                if not neighbors_ok or (method == "SIX PLAYER" and anomalous(*trigger)):
+                    db.execute("UPDATE signals SET state='gap' WHERE source=? AND method=? AND state='open' AND step=0", (seq-1, method))
         settle(db, seq, g)
         hunter.update(db, seq, g, eligible)
         if eligible:
