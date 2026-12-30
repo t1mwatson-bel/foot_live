@@ -11,6 +11,7 @@ from config import STATS_HTML_FILE, STATS_ADDITIONAL_HTML_FILE
 from baccarat.engine import DB
 from baccarat.models import NAMES
 from baccarat.report import snapshot
+from baccarat import royal
 
 ROOT = Path(__file__).resolve().parent
 
@@ -44,6 +45,19 @@ def create_app(path=DB):
         except sqlite3.Error:
             return jsonify(error="Нет доступа к лаборатории"), 503
 
+    royal_cache = {}
+    royal_lock = Lock()
+
+    @app.get("/lab/royal")
+    def royal_data():
+        try:
+            with royal_lock:
+                if not royal_cache or royal_cache["until"] < monotonic():
+                    royal_cache.update(until=monotonic()+60, data=royal.summarize(royal.DB))
+                return jsonify(royal_cache["data"]), 200, {"Cache-Control":"no-store"}
+        except sqlite3.Error:
+            return jsonify(error="ROYAL +5: сбор данных ещё не начался"), 503
+
     # Keep the existing reports and logo. Never serve the project tree.
     @app.get("/additional", strict_slashes=False)
     def additional():
@@ -68,3 +82,4 @@ def start_web_server():
             server.serve_forever()
     except (Exception, SystemExit) as exc:
         print(f"⚠️ Ошибка веб-сервера на порту {port}: {exc}", flush=True)
+
