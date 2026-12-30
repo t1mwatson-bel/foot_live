@@ -138,7 +138,7 @@ footer a{color:var(--gold);text-decoration:none}
 <div class="badge">Виртуально</div>
 </div></header>
 <main id="overview">
-<nav><a href="#overview" class="active">Обзор</a><a href="#hunter">ML Hunter</a><a href="/lab/royal/view">ROYAL +5</a><a href="#models">Алгоритмы</a><a href="#history">История</a><a href="#quality">Проверка данных</a></nav>
+<nav><a href="#overview" class="active">Обзор</a><a href="#hunter">ML Hunter</a><a href="/lab/royal/view">ROYAL +5</a><a href="#six">Шестёрки +15</a><a href="#models">Алгоритмы</a><a href="#history">История</a><a href="#quality">Проверка данных</a></nav>
 <section id="felt">
 <div><div class="tag">Последняя раздача</div><div id="round">Ожидание</div>
 <p id="observed"></p><small>1 440 игр в сутки · 1 игра в минуту</small></div>
@@ -188,6 +188,14 @@ footer a{color:var(--gold);text-decoration:none}
 <p>Для каждой масти нужно минимум 50 примеров для обучения и ещё 50 для проверки. Учитываются полные отрезки из 15 игр без пропусков. Пересечение игр между обучением и проверкой исключается.</p>
 <p>Модель ищет подходящее смещение по похожим картам и двум предыдущим рукам. Нужны хотя бы 55% попаданий в обучении и 34 из 50 на свежей проверке. Это экспериментальный фильтр, который не гарантирует преимущество. Одновременно открыта максимум одна серия. Выбор масти и окна на сайте меняет только просмотр.</p></details>
 <details><summary>Последние закрытые серии Hunter</summary><div id="huntLog"></div></details>
+</section>
+<section class="box" id="six">
+<h2>Шестёрки +15 · виртуальный тест</h2>
+<p class="explain" id="sixStart">Ожидаем данные</p>
+<div class="scroller"><table>
+<thead><tr><th>Условие</th><th>Попыток Д0</th><th>Сразу</th><th>Д0</th><th>Д1</th><th>Д2</th><th>Д3</th><th>Поражения</th><th>Закрыто</th><th>До Д3</th><th>Открыто</th><th>Пропуски</th></tr></thead>
+<tbody id="sixRows"></tbody></table></div>
+<p class="explain">Одна шестёрка на указанной руке. Зеркальную масть ♠ ↔ ♦ или ♣ ↔ ♥ ищем у игрока через 15 игр. Д0–Д3 показывают число первых попаданий на каждом шаге. В процент до Д3 входят только закрытые серии. Без ставок и рассылки.</p>
 </section>
 <section class="box" id="models">
 <h2>Сравнение алгоритмов</h2>
@@ -242,6 +250,16 @@ function drawHunter(){
 }
 el('huntSuit').onchange=el('huntWindow').onchange=drawHunter;
 function draw(d,model){
+ if(d.sixTrial){
+  el('sixStart').textContent='Новые раздачи с '+d.sixTrial.start+' МСК';
+  el('sixRows').replaceChildren(...d.sixTrial.rows.map(r=>{
+   const tr=document.createElement('tr');
+   for(const v of [r.name,r.n,pct(r.d0),...r.wins,r.loss,r.closed,pct(r.series),r.open,r.gap]){
+    tr.insertCell().textContent=v;
+   }
+   return tr;
+  }));
+ }
  hunterData=d.hunter;drawHunter();
  el('round').textContent=d.hand?'№ '+fmt(d.hand[0]):'Ожидание';
  el('observed').textContent=d.last?d.last+' МСК':'Ждём первую игру';

@@ -5,7 +5,7 @@ from collections import deque
 
 from config import START_BALANCE, WIN_COEF, GAME_CYCLE
 from .engine import DB, STAKES, moscow
-from . import hunter, progression
+from . import hunter, progression, six_trial
 from .models import NAMES, OFFSET
 
 
@@ -97,7 +97,8 @@ def snapshot(path=DB, selected="Original"):
         amounts = [[] for _ in STAKES]
         for src,k in db.execute("SELECT source,step FROM signals WHERE method=? AND state='open'",(selected,)):
             amounts[k].append(progression.next_amount(db,selected,src,k)/100)
-        return dict(amounts=amounts,hunter=hunter.report(db),hand=hand,cycle=GAME_CYCLE,active=[active.get(k,0) for k in range(len(STAKES))],
+        return dict(sixTrial=six_trial.report(db, percent, moscow),
+                    amounts=amounts,hunter=hunter.report(db),hand=hand,cycle=GAME_CYCLE,active=[active.get(k,0) for k in range(len(STAKES))],
                     total=total,low=int(low),changed=int(changed),missing=int(missing),
                     last=moscow(last[0]) if last else None, audit=dict(db.execute("SELECT * FROM audit")),
                     rows=list(rows.values()), recent=recent, groups=groups,

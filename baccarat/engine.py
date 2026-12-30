@@ -5,7 +5,7 @@ from datetime import datetime
 from pathlib import Path
 
 import parsers
-from . import hunter
+from . import hunter, six_trial
 from config import GAME_CYCLE, MOSCOW_TZ, WIN_COEF, DOGON_MULT, DOGON_GAMES
 from .models import OFFSET, NAMES, predict, six_picks, SIX_HANDS
 
@@ -38,6 +38,7 @@ def initialize(path=DB):
         db.execute("PRAGMA journal_mode=WAL")
         db.executescript(SCHEMA + progression.SCHEMA)
         hunter.initialize(db)
+        six_trial.initialize(db)
 
 
 def parse(text):
