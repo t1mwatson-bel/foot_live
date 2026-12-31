@@ -24,7 +24,7 @@ def number(seq):
     return (seq-1) % GAME_CYCLE + 1
 
 
-def choices(db, target):
+def choices(db, target, *, six_only=False):
     groups = defaultdict(list)
     candidates = db.execute("""
         SELECT method,suit FROM signals WHERE state='open' AND step=0 AND due=?
@@ -32,6 +32,8 @@ def choices(db, target):
         WHERE state='open' AND step=0 AND due=? ORDER BY 1
     """, (target, target))
     for method, suit in candidates:
+        if six_only and method not in ("SIX PLAYER", "SIX DEALER"):
+            continue
         if method == "ML Hunter":
             wins, total = db.execute("""SELECT sum(state='win'),count(*) FROM hunt
                 WHERE state IN ('win','loss')""").fetchone()
@@ -100,7 +102,7 @@ def publish(db, api, now=None):
     channel = os.getenv("BACCARAT_D0_CHANNEL_ID", "").strip()
     if channel and channel.lower() not in {str(c).strip().lower() for c in (CHANNEL_PROGNOZ, CHANNEL_STATS)}:
         if 0 <= (time.time() if now is None else now)-stamp < 60:
-            for suit, names in groups.items():
+            for suit, names in choices(db, target, six_only=True).items():
                 title = (f"🎯 <b>Только Д0 · #N{number(target)}</b>\nМасть игрока {suit}\n"
                          "Отбор по истории серий Д0–Д3\n" + "\n".join(names))
                 with db:

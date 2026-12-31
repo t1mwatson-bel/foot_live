@@ -54,13 +54,32 @@ class PublicationTests(unittest.TestCase):
         pub.publish(self.db,self.api,160)
         self.api.telegram_send.assert_not_called()
 
+    def add_six(self, method):
+        self.db.execute("""INSERT INTO signals SELECT source,?,suit,due,step,state
+            FROM signals WHERE method='Mirror'""", (method,))
+
+    def test_d0_skips_non_six(self):
+        from unittest.mock import patch
+        with patch.dict("os.environ", BACCARAT_D0_CHANNEL_ID="-123"):
+            pub.publish(self.db,self.api,101)
+            self.api.telegram_send.assert_called_once()
+            self.assertEqual(self.api.telegram_send.call_args.kwargs,{})
+            self.assertIn("Pattern",self.api.telegram_send.call_args.args[0])
+
     def test_d0_channel(self):
+        self.add_six("SIX PLAYER")
+        self.add_six("SIX DEALER")
         from unittest.mock import patch
         with patch.dict("os.environ", BACCARAT_D0_CHANNEL_ID="-123"):
             for _ in range(2):
                 pub.publish(self.db,self.api,101)
             self.assertEqual(self.api.telegram_send.call_count,2)
             self.assertEqual(self.api.telegram_send.call_args.kwargs,{"channel":"-123"})
+            title = self.api.telegram_send.call_args.args[0]
+            self.assertIn("SIX PLAYER",title)
+            self.assertIn("SIX DEALER",title)
+            self.assertNotIn("Mirror",title)
+            self.assertNotIn("Pattern",title)
             self.game(1441)
             pub.publish(self.db,self.api,102)
             self.game(1442,"♣")
@@ -71,6 +90,7 @@ class PublicationTests(unittest.TestCase):
             self.assertTrue(edits[0].endswith("❌ Д0"))
 
     def test_d0_same_channel(self):
+        self.add_six("SIX PLAYER")
         from unittest.mock import patch
         with patch.dict("os.environ", BACCARAT_D0_CHANNEL_ID="-123"), patch.object(pub,"CHANNEL_PROGNOZ","-123"):
             pub.publish(self.db,self.api,101)
