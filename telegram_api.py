@@ -59,12 +59,12 @@ def save_offset(offset):
 # SEND
 # =====================================================================
 
-def telegram_send(text):
+def telegram_send(text, *, channel=CHANNEL_PROGNOZ):
     try:
         response = SESSION.post(
             f"{TELEGRAM_API}/sendMessage",
             json={
-                "chat_id": CHANNEL_PROGNOZ,
+                "chat_id": channel,
                 "text": text,
                 "parse_mode": "HTML",
                 "disable_web_page_preview": True,
@@ -85,7 +85,7 @@ def telegram_send(text):
     return None
 
 
-def telegram_edit(message_id, text):
+def telegram_edit(message_id, text, *, channel=CHANNEL_PROGNOZ):
     if not message_id:
         return False
 
@@ -93,7 +93,7 @@ def telegram_edit(message_id, text):
         response = SESSION.post(
             f"{TELEGRAM_API}/editMessageText",
             json={
-                "chat_id": CHANNEL_PROGNOZ,
+                "chat_id": channel,
                 "message_id": message_id,
                 "text": text,
                 "parse_mode": "HTML",

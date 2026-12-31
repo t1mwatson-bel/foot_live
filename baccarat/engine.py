@@ -105,6 +105,42 @@ def settle(db, seq, game):
                (game["suits"], seq-OFFSET))
 
 
+FILTERED = ("Mirror", "First Card", "Frequency", "SIX PLAYER", "SIX DEALER")
+
+
+def anomalous(player, banker):
+    def score(hand):
+        return sum(1 if c == "A" else int(c) if c in "23456789" else 0
+                   for c in hand[::2]) % 10
+
+    p, b = player.replace("10", "T"), banker.replace("10", "T")
+    return len(p) == len(b) == 4 or score(p) == score(b)
+
+
+def filter_trigger(db, source, seq, game):
+    boundary = db.execute("SELECT boundary FROM anomaly_start WHERE id=1").fetchone()[0]
+    if source <= boundary:
+        return
+    left = db.execute("SELECT player,banker FROM games WHERE seq=?", (source-1,)).fetchone()
+    hand = db.execute("SELECT player,banker FROM games WHERE seq=?", (source,)).fetchone()
+    missing = seq != source+1 or not left
+    for method in FILTERED:
+        if missing:
+            reason = "missing_neighbor"
+        elif anomalous(*left) or anomalous(game["player"], game["banker"]):
+            reason = "neighbor"
+        elif (method == "SIX PLAYER" or six_trial.classify(method, *hand) == 0) and anomalous(*hand):
+            reason = "trigger"
+        else:
+            continue
+        # Only provisional signals, before any bet or publication.
+        if db.execute("""DELETE FROM signals WHERE source=? AND method=?
+                         AND state='open' AND step=0 AND due=?""",
+                      (source, method, source+OFFSET)).rowcount:
+            db.execute("""INSERT INTO audit VALUES(?,1) ON CONFLICT(reason)
+                          DO UPDATE SET total=total+1""", (f"filter:{method}:{reason}",))
+
+
 def ingest(db, text, stamp, message_id, eligible=True):
     """stamp = original Telegram publication unix time, never an edit timestamp."""
     with db:
@@ -146,23 +182,8 @@ def ingest(db, text, stamp, message_id, eligible=True):
                    (seq, g["number"], uid, stamp, g["player"], g["banker"], g["suits"],
                     None, g["low"], 0, missing,
                     eligible, g["original"], None))
-        # Filter new candidate signals after the next completed round.
-        # Existing settled and in-flight series remain untouched.
-        def anomalous(p, b):
-            p, b = p.replace("10", "T"), b.replace("10", "T")
-            def points(h):
-                return sum(1 if c == "A" else int(c) if c in "23456789" else 0
-                           for c in h[::2]) % 10
-            return len(p) == len(b) == 4 or points(p) == points(b)
-
-        previous = db.execute("SELECT player,banker FROM games WHERE seq=?", (seq-2,)).fetchone()
-        trigger = db.execute("SELECT player,banker FROM games WHERE seq=?", (seq-1,)).fetchone()
-        boundary = db.execute("SELECT boundary FROM anomaly_start WHERE id=1").fetchone()[0]
-        if seq-1 > boundary and trigger:
-            neighbors_ok = previous is not None and not anomalous(*previous) and not anomalous(g["player"], g["banker"])
-            for method in ("Mirror", "First Card", "Frequency", "SIX PLAYER", "SIX DEALER"):
-                if not neighbors_ok or (method == "SIX PLAYER" and anomalous(*trigger)):
-                    db.execute("UPDATE signals SET state='gap' WHERE source=? AND method=? AND state='open' AND step=0", (seq-1, method))
+        if prev:
+            filter_trigger(db, prev[0], seq, g)
         settle(db, seq, g)
         hunter.update(db, seq, g, eligible)
         if eligible:

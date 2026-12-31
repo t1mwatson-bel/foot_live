@@ -53,3 +53,26 @@ class PublicationTests(unittest.TestCase):
     def test_stale(self):
         pub.publish(self.db,self.api,160)
         self.api.telegram_send.assert_not_called()
+
+    def test_d0_channel(self):
+        from unittest.mock import patch
+        with patch.dict("os.environ", BACCARAT_D0_CHANNEL_ID="-123"):
+            for _ in range(2):
+                pub.publish(self.db,self.api,101)
+            self.assertEqual(self.api.telegram_send.call_count,2)
+            self.assertEqual(self.api.telegram_send.call_args.kwargs,{"channel":"-123"})
+            self.game(1441)
+            pub.publish(self.db,self.api,102)
+            self.game(1442,"♣")
+            pub.publish(self.db,self.api,103)
+            edits = [c.args[1] for c in self.api.telegram_edit.call_args_list
+                     if c.kwargs.get("channel") == "-123"]
+            self.assertEqual(len(edits),1)
+            self.assertTrue(edits[0].endswith("❌ Д0"))
+
+    def test_d0_same_channel(self):
+        from unittest.mock import patch
+        with patch.dict("os.environ", BACCARAT_D0_CHANNEL_ID="-123"), patch.object(pub,"CHANNEL_PROGNOZ","-123"):
+            pub.publish(self.db,self.api,101)
+            self.api.telegram_send.assert_called_once()
+            self.assertEqual(self.api.telegram_send.call_args.kwargs,{})

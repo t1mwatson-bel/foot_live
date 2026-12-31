@@ -98,6 +98,7 @@ class LabTests(unittest.TestCase):
     def test_overlap_and_immutable_picks(self):
         self.send(1)
         self.send(2)
+        self.send(3,eligible=False)  # finalize provisional picks
         query = "SELECT source,method,suit FROM signals ORDER BY source,method"
         picks = self.db.execute(query).fetchall()
         self.send(16,"8♦9♣",False)
@@ -142,30 +143,36 @@ class LabTests(unittest.TestCase):
                          {"SIX DEALER":"♠"})
 
     def test_six_r_and_dealer(self):
+        self.send(1213,"2♣3♣K♣",False)
         text = "#N1214 0 (6♠️4♣️) - ✅8 (9♥️9♥️) #П2 #T8 #R (ID: 782732610)"
         self.assertEqual(ingest(self.db,text,1214*60,1214),"ok")
+        self.send(1215,"2♣3♣K♣",False)
         self.send(1229,"A♥2♣",False)
         self.send(1230,"K♦K♦9♠",False)
-        self.assertEqual(snapshot(self.path,"SIX PLAYER")["recent"][0]["step"],1)
+        self.assertEqual(snapshot(self.path,"SIX PLAYER")["recent"],[])
+        self.send(1425,"2♣3♣K♣",False)
         ingest(self.db,post(1426,"6♠6♦","K♥6♣"),1426*60,1426)
         initialize(self.path)
+        self.send(1427,"2♣3♣K♣",False)
         self.send(1441,"A♣2♣",False)
         self.send(1442,"A♥2♣",False)
         item = snapshot(self.path,"SIX DEALER")["recent"][0]
         self.assertEqual((item["hand"],item["target"],item["step"],item["state"]),
                          ("K♥6♣",1,1,"win"))
-        self.assertEqual(len(snapshot(self.path,"SIX PLAYER")["recent"]),1)
+        self.assertEqual(len(snapshot(self.path,"SIX PLAYER")["recent"]),0)
 
     def test_six_publish_and_reopen(self):
         from baccarat.publication import choices
         self.send(1)
-        self.send(16,"6♠6♣")
+        self.send(16,"6♠6♣2♣")
         before = self.original()
         initialize(self.path)
         self.assertEqual(before,self.original())
-        self.send(17,"6♠K♥")
-        self.send(32,"A♦K♥")
-        self.send(33,"6♠K♥")
+        self.send(17,"6♠K♥A♣")
+        self.send(18,"2♣3♣K♣",False)
+        self.send(32,"A♦K♥2♣")
+        self.send(33,"6♠K♥A♣")
+        self.send(34,"2♣3♣K♣",False)
         self.assertIn("SIX PLAYER",str(choices(self.db,48)))
 
     def test_double_restart_stop(self):
