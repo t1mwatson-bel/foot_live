@@ -32,7 +32,9 @@ def choices(db, target, *, six_only=False):
         WHERE state='open' AND step=0 AND due=? ORDER BY 1
     """, (target, target))
     for method, suit in candidates:
-        if six_only and method not in ("SIX PLAYER", "SIX DEALER"):
+        if six_only:
+            if method in ("SIX PLAYER", "SIX DEALER"):
+                groups[suit].append(method)
             continue
         if method == "ML Hunter":
             wins, total = db.execute("""SELECT sum(state='win'),count(*) FROM hunt
@@ -104,7 +106,7 @@ def publish(db, api, now=None):
         if 0 <= (time.time() if now is None else now)-stamp < 60:
             for suit, names in choices(db, target, six_only=True).items():
                 title = (f"🎯 <b>Только Д0 · #N{number(target)}</b>\nМасть игрока {suit}\n"
-                         "Отбор по истории серий Д0–Д3\n" + "\n".join(names))
+                         "Тест шестёрок +15 · без догонов\n" + "\n".join(names))
                 with db:
                     claimed = db.execute("""INSERT OR IGNORE INTO d0_posts
                         (channel,target,suit,title) VALUES(?,?,?,?)""",
